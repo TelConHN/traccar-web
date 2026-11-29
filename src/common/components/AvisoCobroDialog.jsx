@@ -73,9 +73,8 @@ const AvisoCobroDialog = () => {
           {aviso.proximo && (
             <>
               {' '}
-              Además, el {fmtFecha(aviso.proximo.fecha)} vence su próximo pago de{' '}
-              {aviso.proximo.monto}; el total a esa fecha sería{' '}
-              <strong>{aviso.proximo.total}</strong>.
+              Aparte de ese saldo, el {fmtFecha(aviso.proximo.fecha)} vence su próximo pago de{' '}
+              {aviso.proximo.monto}.
             </>
           )}
         </Typography>

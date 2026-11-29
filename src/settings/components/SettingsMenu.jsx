@@ -18,12 +18,39 @@ import HelpIcon from '@mui/icons-material/Help';
 import PaymentIcon from '@mui/icons-material/Payment';
 import CampaignIcon from '@mui/icons-material/Campaign';
 import CalculateIcon from '@mui/icons-material/Calculate';
+import CreditCardIcon from '@mui/icons-material/CreditCard';
+import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { useTranslation } from '../../common/components/LocalizationProvider';
 import { useAdministrator, useManager, useRestriction } from '../../common/util/permissions';
 import useFeatures from '../../common/util/useFeatures';
 import MenuItem from '../../common/components/MenuItem';
+
+// «Pago» solo para la cuenta GPS principal de un cliente (lo decide el panel). Se pregunta una
+// vez por sesión de la página: el menú se monta en cada pantalla de Ajustes.
+// Por usuario: sin cerrar la pestaña se puede salir y entrar con otra cuenta.
+const pagoDisponiblePorUsuario = new Map();
+const usePagoDisponible = (admin, userId) => {
+  const [disponible, setDisponible] = useState(
+    admin ? false : pagoDisponiblePorUsuario.get(userId),
+  );
+  useEffect(() => {
+    if (admin || pagoDisponiblePorUsuario.has(userId)) return undefined;
+    let vigente = true;
+    fetch('/api/rutas/cobro/pago/disponible')
+      .then((r) => (r.ok ? r.json() : { disponible: false }))
+      .then((d) => {
+        pagoDisponiblePorUsuario.set(userId, !!d.disponible);
+        if (vigente) setDisponible(!!d.disponible);
+      })
+      .catch(() => {});
+    return () => {
+      vigente = false;
+    };
+  }, [admin, userId]);
+  return !!disponible;
+};
 
 const SettingsMenu = () => {
   const t = useTranslation();
@@ -44,6 +71,7 @@ const SettingsMenu = () => {
   const anunciosEnabled = useSelector((state) => !!state.session.user.attributes?.anunciosEnabled);
 
   const features = useFeatures();
+  const pagoDisponible = usePagoDisponible(admin, userId);
 
   return (
     <>
@@ -151,6 +179,14 @@ const SettingsMenu = () => {
             link="/settings/speedlimit"
             icon={<SpeedIcon />}
             selected={location.pathname === '/settings/speedlimit'}
+          />
+        )}
+        {pagoDisponible && (
+          <MenuItem
+            title={t('pagoTitle')}
+            link="/settings/pago"
+            icon={<CreditCardIcon />}
+            selected={location.pathname === '/settings/pago'}
           />
         )}
         {billingLink && (

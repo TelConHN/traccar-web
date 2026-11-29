@@ -717,6 +717,7 @@
     "maintenancePeriod": "Período",
     "speedLimitTitle": "Límite de velocidad",
     "bulkCommandsTitle": "Comandos masivos",
+    "pagoTitle": "Pago",
     "speedLimitMax": "Velocidad máxima",
     "speedLimitCommandTemplate": "Plantilla de comando GPS",
     "speedLimitPickCommand": "Usar comando guardado…",
