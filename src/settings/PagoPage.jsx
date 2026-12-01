@@ -47,6 +47,18 @@ const fmtFecha = (s) => {
 };
 
 const CADA_MS = 30_000;
+// Con el próximo pago a más de esta cantidad de días, el cliente está al día: no se le muestra
+// la lista de meses como si debiera, solo un botón para adelantar si quiere.
+const DIAS_AL_DIA = 7;
+
+const hoyLocal = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+const diasEntre = (desde, hasta) =>
+  Math.round(
+    (Date.parse(`${hasta.slice(0, 10)}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86_400_000,
+  );
 const DURANTE_MS = 15 * 60_000;
 
 const pedir = async (ruta = '', opciones = {}) => {
@@ -84,6 +96,12 @@ const Cuenta = ({ datos, multiples, alPagar }) => {
   );
   const saldoVencido = periodos.filter((p) => p.vencido).reduce((t, p) => t + p.monto, 0);
   const proximo = periodos.find((p) => !p.vencido);
+  const [hoy] = useState(hoyLocal);
+  const diasProximo = proximo ? diasEntre(hoy, proximo.fecha) : null;
+  // Pagó lo que le toca y lo siguiente falta más de una semana: está al día. Ver la lista de
+  // meses con el siguiente marcado le hacía creer que todavía debía.
+  const alDia = vencidos === 0 && proximo && diasProximo > DIAS_AL_DIA;
+  const [adelantar, setAdelantar] = useState(false);
 
   // El link se abre con un enlace normal (target _blank) que el cliente toca, igual que
   // «Google Maps» en el menú del vehículo: en el navegador abre otra pestaña y esta queda
@@ -178,8 +196,45 @@ const Cuenta = ({ datos, multiples, alPagar }) => {
             </Typography>
             <Typography sx={{ color: 'text.secondary' }}>No tiene pagos pendientes.</Typography>
           </Box>
+        ) : alDia && !adelantar ? (
+          <Box sx={{ textAlign: 'center', py: 2 }}>
+            <CheckCircleIcon color="success" sx={{ fontSize: 56 }} />
+            <Typography variant="h6" sx={{ mt: 1 }}>
+              Está al día
+            </Typography>
+            <Typography sx={{ color: 'text.secondary' }}>No tiene pagos pendientes.</Typography>
+            <Typography sx={{ mt: 2 }}>
+              {'Su próximo pago es el '}
+              <strong>{fmtFecha(proximo.fecha)}</strong>
+              {': '}
+              <strong>{fmtMonto(proximo.monto)}</strong>
+            </Typography>
+            <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
+              No tiene que hacer nada ahora. Si quiere, puede adelantar meses.
+            </Typography>
+            <Button variant="outlined" sx={{ mt: 2 }} onClick={() => setAdelantar(true)}>
+              Pagar meses por adelantado
+            </Button>
+          </Box>
         ) : (
           <>
+            {alDia && (
+              <Box
+                sx={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  mb: 1,
+                }}
+              >
+                <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                  Pagar por adelantado
+                </Typography>
+                <Button size="small" onClick={() => setAdelantar(false)}>
+                  Volver
+                </Button>
+              </Box>
+            )}
             {/* Lo vencido y el próximo pago se dicen por separado: no son un mismo total. */}
             <Box sx={{ display: 'flex', columnGap: 4, rowGap: 1, flexWrap: 'wrap', mb: 2 }}>
               {saldoVencido > 0 && (
@@ -196,6 +251,11 @@ const Cuenta = ({ datos, multiples, alPagar }) => {
                 <Box>
                   <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                     {`Próximo pago, vence el ${fmtFecha(proximo.fecha)}`}
+                    {diasProximo === 0
+                      ? ' (hoy)'
+                      : diasProximo > 0 && diasProximo <= DIAS_AL_DIA
+                        ? ` (en ${diasProximo} ${diasProximo === 1 ? 'día' : 'días'})`
+                        : ''}
                   </Typography>
                   <Typography variant="h6">{fmtMonto(proximo.monto)}</Typography>
                 </Box>
@@ -203,8 +263,9 @@ const Cuenta = ({ datos, multiples, alPagar }) => {
             </Box>
 
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              Elija hasta qué mes desea pagar. Se paga desde el mes más antiguo; también puede
-              adelantar meses.
+              {alDia
+                ? 'Está al día. Elija hasta qué mes quiere dejar pagado por adelantado.'
+                : 'Elija hasta qué mes desea pagar. Se paga desde el mes más antiguo; también puede adelantar meses.'}
             </Typography>
             <List dense sx={{ my: 1 }}>
               {periodos.map((p, i) => (
