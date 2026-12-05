@@ -75,6 +75,7 @@ const MainToolbar = ({
   const inputRef = useRef();
   const [filterAnchorEl, setFilterAnchorEl] = useState(null);
   const [devicesAnchorEl, setDevicesAnchorEl] = useState(null);
+  const [clientInput, setClientInput] = useState('');
 
   const deviceStatusCount = (status) =>
     Object.values(devices).filter((d) => d.status === status).length;
@@ -156,7 +157,10 @@ const MainToolbar = ({
       <Popover
         open={!!filterAnchorEl}
         anchorEl={filterAnchorEl}
-        onClose={() => setFilterAnchorEl(null)}
+        onClose={() => {
+          setFilterAnchorEl(null);
+          setClientInput('');
+        }}
         anchorOrigin={{
           vertical: 'bottom',
           horizontal: 'left',
@@ -198,9 +202,16 @@ const MainToolbar = ({
               multiple
               options={clients}
               value={clients.filter((client) => selectedUsers.includes(client.id))}
-              onChange={(event, value) =>
-                setFilter({ ...filter, users: value.map((client) => client.id) })
-              }
+              onChange={(event, value) => {
+                setClientInput('');
+                setFilter({ ...filter, users: value.map((client) => client.id) });
+              }}
+              // El texto lo guarda la página: cada posición que llega rearma la lista de clientes y el
+              // Autocomplete, al ver un valor «nuevo», borraba lo que se estaba escribiendo.
+              inputValue={clientInput}
+              onInputChange={(event, value, reason) => {
+                if (reason !== 'reset') setClientInput(value);
+              }}
               getOptionLabel={(client) => client.name || ''}
               filterOptions={(options, { inputValue }) => {
                 const text = inputValue.trim().toLowerCase();

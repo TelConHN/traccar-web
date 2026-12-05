@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  Autocomplete,
   Box,
   Button,
   Checkbox,
@@ -79,7 +80,7 @@ const NO_PROTOCOL = '';
 const typeKey = (row) => row.protocol || NO_PROTOCOL;
 const typeLabel = (protocol) => {
   if (!protocol) {
-    return 'Sin reportar todavía';
+    return 'Desconocida (no ha reportado)';
   }
   return PROTOCOL_NAMES[protocol] || protocol;
 };
@@ -117,6 +118,8 @@ const newKey = () => {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 };
 
+const categoryKey = (row) => row.category || 'default';
+
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 const formatCountdown = (ms) => {
@@ -137,6 +140,11 @@ const BulkCommandsPage = () => {
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
+  const [groupFilter, setGroupFilter] = useState('all');
+  const [clientFilter, setClientFilter] = useState(null);
+  const [groups, setGroups] = useState({});
+  const [owners, setOwners] = useState({});
   const [showBlocked, setShowBlocked] = useState(false);
 
   const [confirm, setConfirm] = useState(null);
@@ -154,6 +162,20 @@ const BulkCommandsPage = () => {
     if (admin) {
       const response = await fetchOrThrow('api/commands?all=true');
       setCommands(await response.json());
+    }
+  }, [admin]);
+
+  // Grupos de todo el servidor (no solo los vinculados) y clientes dueños de cada vehículo. owners viene
+  // vacío para un administrador que ve solo una parte: entonces no aparece el filtro de cliente.
+  useEffectAsync(async () => {
+    if (admin) {
+      const [groupsResponse, ownersResponse] = await Promise.all([
+        fetchOrThrow('api/groups?all=true'),
+        fetchOrThrow('api/devices/owners'),
+      ]);
+      const list = await groupsResponse.json();
+      setGroups(Object.fromEntries(list.map((group) => [group.id, group])));
+      setOwners(await ownersResponse.json());
     }
   }, [admin]);
 
@@ -214,17 +236,78 @@ const BulkCommandsPage = () => {
       .sort((a, b) => b.usable - a.usable || a.label.localeCompare(b.label));
   }, [rows]);
 
+  // El grupo del vehículo y los grupos que lo contienen: elegir un grupo incluye sus subgrupos.
+  const groupChain = useCallback(
+    (groupId) => {
+      const chain = [];
+      let id = groupId;
+      while (id && groups[id] && !chain.includes(id)) {
+        chain.push(id);
+        id = groups[id].groupId;
+      }
+      return chain;
+    },
+    [groups],
+  );
+
+  const usableAll = useMemo(() => rows.filter((row) => !row.reason), [rows]);
+
+  const categoryOptions = useMemo(() => {
+    const counts = new Map();
+    usableAll.forEach((row) =>
+      counts.set(categoryKey(row), (counts.get(categoryKey(row)) || 0) + 1),
+    );
+    return [...counts.entries()]
+      .map(([key, count]) => ({
+        key,
+        count,
+        label: t(`category${key.replace(/^\w/, (c) => c.toUpperCase())}`),
+      }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  }, [usableAll, t]);
+
+  const groupOptions = useMemo(() => {
+    const counts = new Map();
+    usableAll.forEach((row) =>
+      groupChain(row.groupId).forEach((id) => counts.set(id, (counts.get(id) || 0) + 1)),
+    );
+    return [...counts.entries()]
+      .map(([id, count]) => ({ id, count, name: groups[id].name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [usableAll, groups, groupChain]);
+
+  // Depende de los ids y no de rows: rows se vuelve a pedir tras cada espera de 30 s, y una lista de
+  // opciones nueva le borraba al Autocomplete lo que se estaba escribiendo.
+  const usableIdsKey = usableAll.map((row) => row.id).join(',');
+  const clientOptions = useMemo(() => {
+    const byId = {};
+    usableIdsKey
+      .split(',')
+      .filter(Boolean)
+      .forEach((deviceId) => {
+        (owners[deviceId] || []).forEach((owner) => {
+          byId[owner.id] = byId[owner.id] || { ...owner, count: 0 };
+          byId[owner.id].count += 1;
+        });
+      });
+    return Object.values(byId).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }, [owners, usableIdsKey]);
+  const selectedClient = clientOptions.find((client) => client.id === clientFilter) || null;
+
   const matches = useCallback(
     (row) => {
       const keyword = search.trim().toLowerCase();
       return (
         (typeFilter === 'all' || typeKey(row) === typeFilter) &&
+        (categoryFilter === 'all' || categoryKey(row) === categoryFilter) &&
+        (groupFilter === 'all' || groupChain(row.groupId).includes(groupFilter)) &&
+        (!clientFilter || (owners[row.id] || []).some((owner) => owner.id === clientFilter)) &&
         (!keyword ||
           (row.name || '').toLowerCase().includes(keyword) ||
           (row.model || '').toLowerCase().includes(keyword))
       );
     },
-    [search, typeFilter],
+    [search, typeFilter, categoryFilter, groupFilter, clientFilter, groupChain, owners],
   );
 
   const usableRows = useMemo(
@@ -518,13 +601,22 @@ const BulkCommandsPage = () => {
               <CircularProgress size={24} />
             ) : (
               <>
-                <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ mb: 1 }}>
+                {/* Cuadrícula: los filtros bajan a otra fila según el ancho en vez de apretarse; el
+                    buscador ocupa siempre la fila entera. */}
+                <Box
+                  sx={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
+                    gap: 1,
+                    mb: 1,
+                  }}
+                >
                   <TextField
                     size="small"
                     placeholder="Buscar por nombre o placa"
                     value={search}
                     onChange={(event) => setSearch(event.target.value)}
-                    sx={{ flex: 1 }}
+                    sx={{ gridColumn: '1 / -1' }}
                     InputProps={{
                       startAdornment: (
                         <InputAdornment position="start">
@@ -533,14 +625,14 @@ const BulkCommandsPage = () => {
                       ),
                     }}
                   />
-                  <FormControl size="small" sx={{ minWidth: 220 }}>
-                    <InputLabel>Tipo de GPS</InputLabel>
+                  <FormControl size="small" fullWidth>
+                    <InputLabel>Marca del GPS</InputLabel>
                     <Select
-                      label="Tipo de GPS"
+                      label="Marca del GPS"
                       value={typeFilter}
                       onChange={(event) => setTypeFilter(event.target.value)}
                     >
-                      <MenuItem value="all">Todos los tipos</MenuItem>
+                      <MenuItem value="all">Todas las marcas</MenuItem>
                       {types.map((type) => (
                         <MenuItem key={type.key} value={type.key}>
                           {type.label} ({type.usable})
@@ -548,7 +640,70 @@ const BulkCommandsPage = () => {
                       ))}
                     </Select>
                   </FormControl>
-                </Stack>
+                  <FormControl size="small" fullWidth>
+                    <InputLabel>Tipo de vehículo</InputLabel>
+                    <Select
+                      label="Tipo de vehículo"
+                      value={categoryFilter}
+                      onChange={(event) => setCategoryFilter(event.target.value)}
+                    >
+                      <MenuItem value="all">Todos</MenuItem>
+                      {categoryOptions.map((category) => (
+                        <MenuItem key={category.key} value={category.key}>
+                          {category.label} ({category.count})
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  {groupOptions.length > 0 && (
+                    <FormControl size="small" fullWidth>
+                      <InputLabel>Grupo</InputLabel>
+                      <Select
+                        label="Grupo"
+                        value={groupFilter}
+                        onChange={(event) => setGroupFilter(event.target.value)}
+                      >
+                        <MenuItem value="all">Todos los grupos</MenuItem>
+                        {groupOptions.map((group) => (
+                          <MenuItem key={group.id} value={group.id}>
+                            {group.name} ({group.count})
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  )}
+                  {clientOptions.length > 0 && (
+                    <Autocomplete
+                      size="small"
+                      options={clientOptions}
+                      value={selectedClient}
+                      onChange={(event, value) => setClientFilter(value ? value.id : null)}
+                      getOptionLabel={(client) => client.name || client.email || ''}
+                      filterOptions={(options, { inputValue }) => {
+                        const text = inputValue.trim().toLowerCase();
+                        return options.filter((client) =>
+                          `${client.name || ''} ${client.email || ''}`.toLowerCase().includes(text),
+                        );
+                      }}
+                      renderOption={(props, client) => {
+                        const { key, ...rest } = props;
+                        return (
+                          <li key={key} {...rest}>
+                            <ListItemText
+                              primary={`${client.name} (${client.count})`}
+                              secondary={client.email !== client.name ? client.email : null}
+                            />
+                          </li>
+                        );
+                      }}
+                      isOptionEqualToValue={(a, b) => a.id === b.id}
+                      noOptionsText="Ningún cliente coincide"
+                      renderInput={(params) => (
+                        <TextField {...params} label="Cliente" placeholder="Nombre o correo" />
+                      )}
+                    />
+                  )}
+                </Box>
 
                 {usableRows.length > 0 ? (
                   <List dense disablePadding>
@@ -602,7 +757,7 @@ const BulkCommandsPage = () => {
                 ) : (
                   <Alert severity="info">
                     {rows.some((row) => !row.reason)
-                      ? 'Ningún vehículo coincide con la búsqueda.'
+                      ? 'Ningún vehículo coincide con la búsqueda o los filtros.'
                       : 'Ningún vehículo puede recibir este comando ahora.'}
                   </Alert>
                 )}
