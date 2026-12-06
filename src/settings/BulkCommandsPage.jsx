@@ -139,10 +139,12 @@ const BulkCommandsPage = () => {
   const [reloadRows, setReloadRows] = useState(0);
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState('all');
-  const [categoryFilter, setCategoryFilter] = useState('all');
-  const [groupFilter, setGroupFilter] = useState('all');
-  const [clientFilter, setClientFilter] = useState(null);
+  const [typeFilter, setTypeFilter] = useState([]);
+  // Varios a la vez; vacío = todos.
+  const [categoryFilter, setCategoryFilter] = useState([]);
+  const [groupFilter, setGroupFilter] = useState([]);
+  const [clientFilter, setClientFilter] = useState([]);
+  const [clientInput, setClientInput] = useState('');
   const [groups, setGroups] = useState({});
   const [owners, setOwners] = useState({});
   const [showBlocked, setShowBlocked] = useState(false);
@@ -219,23 +221,6 @@ const BulkCommandsPage = () => {
     return () => clearTimeout(timer);
   }, [rows]);
 
-  // Tipos de GPS presentes, con cuántos vehículos de cada uno pueden recibir el comando.
-  const types = useMemo(() => {
-    const map = new Map();
-    rows.forEach((row) => {
-      const key = typeKey(row);
-      if (!map.has(key)) {
-        map.set(key, { key, label: typeLabel(row.protocol), usable: 0 });
-      }
-      if (!row.reason) {
-        map.get(key).usable += 1;
-      }
-    });
-    return [...map.values()]
-      .filter((type) => type.usable > 0)
-      .sort((a, b) => b.usable - a.usable || a.label.localeCompare(b.label));
-  }, [rows]);
-
   // El grupo del vehículo y los grupos que lo contienen: elegir un grupo incluye sus subgrupos.
   const groupChain = useCallback(
     (groupId) => {
@@ -250,11 +235,51 @@ const BulkCommandsPage = () => {
     [groups],
   );
 
+  // Cada filtro, por separado. Se combinan entre sí; dentro de uno, lo marcado se suma (camión O bus).
+  const tests = useMemo(() => {
+    const keyword = search.trim().toLowerCase();
+    return {
+      search: (row) =>
+        !keyword ||
+        (row.name || '').toLowerCase().includes(keyword) ||
+        (row.model || '').toLowerCase().includes(keyword),
+      type: (row) => !typeFilter.length || typeFilter.includes(typeKey(row)),
+      category: (row) => !categoryFilter.length || categoryFilter.includes(categoryKey(row)),
+      group: (row) =>
+        !groupFilter.length || groupChain(row.groupId).some((id) => groupFilter.includes(id)),
+      client: (row) =>
+        !clientFilter.length ||
+        (owners[row.id] || []).some((owner) => clientFilter.includes(owner.id)),
+    };
+  }, [search, typeFilter, categoryFilter, groupFilter, clientFilter, groupChain, owners]);
+
   const usableAll = useMemo(() => rows.filter((row) => !row.reason), [rows]);
 
+  // Sin orden fijo: las opciones de cada filtro salen de los vehículos que cumplen TODOS LOS DEMÁS.
+  // Con «Camión» marcado, Grupo y Cliente ofrecen solo los que tienen camiones; con un cliente,
+  // los demás muestran lo de ese cliente. Lo ya marcado se sigue mostrando aunque quede en 0, para
+  // poder quitarlo.
+  const rowsExcept = useCallback(
+    (skip) =>
+      usableAll.filter((row) =>
+        Object.entries(tests).every(([name, test]) => name === skip || test(row)),
+      ),
+    [usableAll, tests],
+  );
+
+  const types = useMemo(() => {
+    const counts = new Map(typeFilter.map((key) => [key, 0]));
+    rowsExcept('type').forEach((row) =>
+      counts.set(typeKey(row), (counts.get(typeKey(row)) || 0) + 1),
+    );
+    return [...counts.entries()]
+      .map(([key, count]) => ({ key, count, label: typeLabel(key) }))
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
+  }, [rowsExcept, typeFilter]);
+
   const categoryOptions = useMemo(() => {
-    const counts = new Map();
-    usableAll.forEach((row) =>
+    const counts = new Map(categoryFilter.map((key) => [key, 0]));
+    rowsExcept('category').forEach((row) =>
       counts.set(categoryKey(row), (counts.get(categoryKey(row)) || 0) + 1),
     );
     return [...counts.entries()]
@@ -264,51 +289,47 @@ const BulkCommandsPage = () => {
         label: t(`category${key.replace(/^\w/, (c) => c.toUpperCase())}`),
       }))
       .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
-  }, [usableAll, t]);
+  }, [rowsExcept, categoryFilter, t]);
 
   const groupOptions = useMemo(() => {
-    const counts = new Map();
-    usableAll.forEach((row) =>
+    const counts = new Map(groupFilter.filter((id) => groups[id]).map((id) => [id, 0]));
+    rowsExcept('group').forEach((row) =>
       groupChain(row.groupId).forEach((id) => counts.set(id, (counts.get(id) || 0) + 1)),
     );
     return [...counts.entries()]
       .map(([id, count]) => ({ id, count, name: groups[id].name }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [usableAll, groups, groupChain]);
+  }, [rowsExcept, groupFilter, groups, groupChain]);
 
-  // Depende de los ids y no de rows: rows se vuelve a pedir tras cada espera de 30 s, y una lista de
-  // opciones nueva le borraba al Autocomplete lo que se estaba escribiendo.
-  const usableIdsKey = usableAll.map((row) => row.id).join(',');
-  const clientOptions = useMemo(() => {
+  // Los datos de cada cliente (nombre, correo) salen de owners; aquí solo se cuentan sus vehículos.
+  const allClients = useMemo(() => {
     const byId = {};
-    usableIdsKey
-      .split(',')
-      .filter(Boolean)
-      .forEach((deviceId) => {
-        (owners[deviceId] || []).forEach((owner) => {
-          byId[owner.id] = byId[owner.id] || { ...owner, count: 0 };
-          byId[owner.id].count += 1;
-        });
-      });
-    return Object.values(byId).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  }, [owners, usableIdsKey]);
-  const selectedClient = clientOptions.find((client) => client.id === clientFilter) || null;
-
-  const matches = useCallback(
-    (row) => {
-      const keyword = search.trim().toLowerCase();
-      return (
-        (typeFilter === 'all' || typeKey(row) === typeFilter) &&
-        (categoryFilter === 'all' || categoryKey(row) === categoryFilter) &&
-        (groupFilter === 'all' || groupChain(row.groupId).includes(groupFilter)) &&
-        (!clientFilter || (owners[row.id] || []).some((owner) => owner.id === clientFilter)) &&
-        (!keyword ||
-          (row.name || '').toLowerCase().includes(keyword) ||
-          (row.model || '').toLowerCase().includes(keyword))
-      );
-    },
-    [search, typeFilter, categoryFilter, groupFilter, clientFilter, groupChain, owners],
+    Object.values(owners).forEach((list) =>
+      list.forEach((owner) => {
+        byId[owner.id] = byId[owner.id] || owner;
+      }),
+    );
+    return byId;
+  }, [owners]);
+  const clientOptions = useMemo(() => {
+    const counts = new Map(clientFilter.filter((id) => allClients[id]).map((id) => [id, 0]));
+    rowsExcept('client').forEach((row) =>
+      (owners[row.id] || []).forEach((owner) =>
+        counts.set(owner.id, (counts.get(owner.id) || 0) + 1),
+      ),
+    );
+    return [...counts.entries()]
+      .map(([id, count]) => ({ ...allClients[id], count }))
+      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  }, [rowsExcept, clientFilter, allClients, owners]);
+  const selectedClients = useMemo(
+    () => clientOptions.filter((client) => clientFilter.includes(client.id)),
+    [clientOptions, clientFilter],
   );
+  const hasClients = Object.keys(allClients).length > 0;
+  const hasGroups = usableAll.some((row) => groupChain(row.groupId).length > 0);
+
+  const matches = useCallback((row) => Object.values(tests).every((test) => test(row)), [tests]);
 
   const usableRows = useMemo(
     () => rows.filter((row) => !row.reason && matches(row)),
@@ -333,7 +354,7 @@ const BulkCommandsPage = () => {
   const changeCommand = (value) => {
     setCommandId(value);
     setSelectedIds(new Set());
-    setTypeFilter('all');
+    setTypeFilter([]);
     setShowBlocked(false);
   };
 
@@ -626,58 +647,110 @@ const BulkCommandsPage = () => {
                     }}
                   />
                   <FormControl size="small" fullWidth>
-                    <InputLabel>Marca del GPS</InputLabel>
+                    <InputLabel shrink>Marca del GPS</InputLabel>
                     <Select
                       label="Marca del GPS"
+                      notched
+                      multiple
+                      displayEmpty
                       value={typeFilter}
                       onChange={(event) => setTypeFilter(event.target.value)}
+                      renderValue={(selected) =>
+                        selected.length ? selected.map(typeLabel).join(', ') : 'Todas las marcas'
+                      }
                     >
-                      <MenuItem value="all">Todas las marcas</MenuItem>
                       {types.map((type) => (
-                        <MenuItem key={type.key} value={type.key}>
-                          {type.label} ({type.usable})
+                        <MenuItem key={type.key} value={type.key} dense>
+                          <Checkbox
+                            size="small"
+                            checked={typeFilter.includes(type.key)}
+                            sx={{ p: 0, mr: 1 }}
+                          />
+                          {type.label} ({type.count})
                         </MenuItem>
                       ))}
                     </Select>
                   </FormControl>
                   <FormControl size="small" fullWidth>
-                    <InputLabel>Tipo de vehículo</InputLabel>
+                    <InputLabel shrink>Tipo de vehículo</InputLabel>
                     <Select
                       label="Tipo de vehículo"
+                      notched
+                      multiple
+                      displayEmpty
                       value={categoryFilter}
                       onChange={(event) => setCategoryFilter(event.target.value)}
+                      renderValue={(selected) =>
+                        selected.length
+                          ? categoryOptions
+                              .filter((category) => selected.includes(category.key))
+                              .map((category) => category.label)
+                              .join(', ')
+                          : 'Todos'
+                      }
                     >
-                      <MenuItem value="all">Todos</MenuItem>
                       {categoryOptions.map((category) => (
-                        <MenuItem key={category.key} value={category.key}>
+                        <MenuItem key={category.key} value={category.key} dense>
+                          <Checkbox
+                            size="small"
+                            checked={categoryFilter.includes(category.key)}
+                            sx={{ p: 0, mr: 1 }}
+                          />
                           {category.label} ({category.count})
                         </MenuItem>
                       ))}
                     </Select>
                   </FormControl>
-                  {groupOptions.length > 0 && (
+                  {hasGroups && (
                     <FormControl size="small" fullWidth>
-                      <InputLabel>Grupo</InputLabel>
+                      <InputLabel shrink>Grupo</InputLabel>
                       <Select
                         label="Grupo"
+                        notched
+                        multiple
+                        displayEmpty
                         value={groupFilter}
                         onChange={(event) => setGroupFilter(event.target.value)}
+                        renderValue={(selected) =>
+                          selected.length
+                            ? groupOptions
+                                .filter((group) => selected.includes(group.id))
+                                .map((group) => group.name)
+                                .join(', ')
+                            : 'Todos los grupos'
+                        }
                       >
-                        <MenuItem value="all">Todos los grupos</MenuItem>
                         {groupOptions.map((group) => (
-                          <MenuItem key={group.id} value={group.id}>
+                          <MenuItem key={group.id} value={group.id} dense>
+                            <Checkbox
+                              size="small"
+                              checked={groupFilter.includes(group.id)}
+                              sx={{ p: 0, mr: 1 }}
+                            />
                             {group.name} ({group.count})
                           </MenuItem>
                         ))}
                       </Select>
                     </FormControl>
                   )}
-                  {clientOptions.length > 0 && (
+                  {hasClients && (
                     <Autocomplete
                       size="small"
+                      multiple
+                      disableCloseOnSelect
+                      limitTags={2}
                       options={clientOptions}
-                      value={selectedClient}
-                      onChange={(event, value) => setClientFilter(value ? value.id : null)}
+                      value={selectedClients}
+                      onChange={(event, value) => {
+                        setClientInput('');
+                        setClientFilter(value.map((client) => client.id));
+                      }}
+                      // El texto lo guarda la página: si el Autocomplete lo reinicia solo, se
+                      // borra lo que se está escribiendo (mismo problema que tenía el mapa).
+                      inputValue={clientInput}
+                      onInputChange={(event, value, reason) => {
+                        if (reason !== 'reset') setClientInput(value);
+                      }}
                       getOptionLabel={(client) => client.name || client.email || ''}
                       filterOptions={(options, { inputValue }) => {
                         const text = inputValue.trim().toLowerCase();
@@ -699,7 +772,11 @@ const BulkCommandsPage = () => {
                       isOptionEqualToValue={(a, b) => a.id === b.id}
                       noOptionsText="Ningún cliente coincide"
                       renderInput={(params) => (
-                        <TextField {...params} label="Cliente" placeholder="Nombre o correo" />
+                        <TextField
+                          {...params}
+                          label="Cliente"
+                          placeholder={clientFilter.length ? '' : 'Todos · nombre o correo'}
+                        />
                       )}
                     />
                   )}
