@@ -366,9 +366,13 @@ const Cuenta = ({ datos, multiples, alPagar }) => {
               href={link ?? undefined}
               target="_blank"
               rel="noopener noreferrer"
+              // Se cierra después del clic, no durante: React vuelve a dibujar antes de que el
+              // navegador siga el enlace, y con href ya quitado el toque no abría nada.
               onClick={() => {
-                setLink(null);
-                alPagar(false);
+                setTimeout(() => {
+                  setLink(null);
+                  alPagar(false);
+                }, 0);
               }}
             >
               Abrir la página de BAC
