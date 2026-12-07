@@ -60,6 +60,7 @@ const actionTypes = [
   ['speedLimit', 'Límite de velocidad'],
   ['removePositions', 'Borró historial'],
   ['share', 'Compartió enlace'],
+  ['unshare', 'Quitó enlace compartido'],
   ['passwordReset', 'Pidió restablecer contraseña'],
   ['passwordUpdate', 'Cambió contraseña (enlace)'],
   ['message', 'Envió mensaje'],
@@ -599,6 +600,13 @@ const AuditPage = () => {
         return [
           [
             `Enlace para ver sin cuenta${attributes.expiration ? `, vence ${attributes.expiration}` : ''}`,
+            'main',
+          ],
+        ];
+      case 'unshare':
+        return [
+          [
+            `Ya no se puede ver con el enlace${attributes.expiration ? ` (vencía ${attributes.expiration})` : ''}`,
             'main',
           ],
         ];
