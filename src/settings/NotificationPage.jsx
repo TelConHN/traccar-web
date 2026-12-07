@@ -1,6 +1,7 @@
 import { useState } from 'react';
 
 import {
+  Alert,
   Accordion,
   AccordionSummary,
   AccordionDetails,
@@ -17,24 +18,45 @@ import EditItemView from './components/EditItemView';
 import { prefixString, unprefixString } from '../common/util/stringUtils';
 import SelectField from '../common/components/SelectField';
 import SettingsMenu from './components/SettingsMenu';
-import { useCatch } from '../reactHelper';
+import { useAsyncTask, useCatch } from '../reactHelper';
 import useSettingsStyles from './common/useSettingsStyles';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 import VoltageAlarmsHelp from './components/VoltageAlarmsHelp';
+import { useAdministrator } from '../common/util/permissions';
 
 // Alarmas que calcula VoltageEventHandler con el voltaje del vehículo (no las manda el GPS).
 const PLATFORM_ALARMS = ['powerDisconnected', 'lowVoltage', 'powerReconnected'];
 
+// Avisos de combustible: los configura Telcon al calibrar; el cliente no los crea
+// (el servidor lo rechaza en ClientRestrictions.checkNotification).
+const FUEL_TYPES = ['deviceFuelDrop', 'deviceFuelIncrease'];
+const FUEL_ALARMS = ['lowFuel'];
+
 const NotificationPage = () => {
   const { classes } = useSettingsStyles();
   const t = useTranslation();
+  const admin = useAdministrator();
 
   const [item, setItem] = useState();
 
-  const alarms = useTranslationKeys((it) => it.startsWith('alarm')).map((it) => ({
-    key: unprefixString('alarm', it),
-    name: t(it),
-  }));
+  const alarms = useTranslationKeys((it) => it.startsWith('alarm'))
+    .map((it) => ({
+      key: unprefixString('alarm', it),
+      name: t(it),
+    }))
+    .filter((it) => admin || !FUEL_ALARMS.includes(it.key));
+
+  const managed = !admin && Boolean(item?.attributes?.gestionTelcon);
+
+  const [types, setTypes] = useState();
+  useAsyncTask(
+    async ({ signal }) => {
+      const response = await fetchOrThrow('api/notifications/types', { signal });
+      const data = await response.json();
+      setTypes(data.filter((it) => admin || !FUEL_TYPES.includes(it.type)));
+    },
+    [admin],
+  );
 
   const testNotificators = useCatch(async () => {
     await Promise.all(
@@ -50,6 +72,7 @@ const NotificationPage = () => {
 
   const validate = () =>
     item &&
+    !managed &&
     item.type &&
     item.notificators &&
     (!item.notificators?.includes('command') || item.commandId);
@@ -63,7 +86,12 @@ const NotificationPage = () => {
       menu={<SettingsMenu />}
       breadcrumbs={['settingsTitle', 'sharedNotification']}
     >
-      {item && (
+      {managed && (
+        <Alert severity="info" sx={{ m: 2 }}>
+          Este aviso lo administra Telcon. Para cambiarlo, pídelo a Telcon.
+        </Alert>
+      )}
+      {item && !managed && (
         <>
           <Accordion defaultExpanded>
             <AccordionSummary expandIcon={<ExpandMoreIcon />}>
@@ -73,7 +101,7 @@ const NotificationPage = () => {
               <SelectField
                 value={item.type}
                 onChange={(e) => setItem({ ...item, type: e.target.value })}
-                endpoint="api/notifications/types"
+                data={types}
                 keyGetter={(it) => it.type}
                 titleGetter={(it) => t(prefixString('event', it.type))}
                 label={t('sharedType')}

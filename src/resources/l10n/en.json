@@ -617,6 +617,7 @@
     "alarmBonnet": "Bonnet",
     "alarmFootBrake": "Foot Brake",
     "alarmFuelLeak": "Fuel Leak",
+    "alarmLowFuel": "Low Fuel",
     "alarmTampering": "Tampering",
     "alarmRemoving": "Removal",
     "alarmLowVoltage": "Low voltage (measured by the platform)",

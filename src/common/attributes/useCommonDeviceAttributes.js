@@ -35,6 +35,14 @@ export default (t) =>
         name: 'Umbral de voltaje bajo en V (11.5 si no se pone; camiones de 24 V: 23; 0 = sin alarma)',
         type: 'number',
       },
+      ignitionByVoltage: {
+        name: 'Ignición por voltaje (encendido = voltaje de alimentación sobre el umbral; ignora el cable ACC)',
+        type: 'boolean',
+      },
+      ignitionVoltage: {
+        name: 'Voltaje de encendido en V (13.7 si no se pone; sistemas de 24 V: 27)',
+        type: 'number',
+      },
       'report.ignoreOdometer': {
         name: t('attributeReportIgnoreOdometer'),
         type: 'boolean',

@@ -145,6 +145,7 @@ const UserPage = () => {
     { key: 'stops', label: t('reportStops') },
     { key: 'summary', label: t('reportSummary') },
     { key: 'chart', label: t('reportChart') },
+    { key: 'fuel', label: 'Combustible' },
     { key: 'replay', label: t('reportReplay') },
     { key: 'route', label: t('reportPositions') },
     { key: 'logs', label: t('sharedLogs') },

@@ -7,6 +7,7 @@ import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
 import PlaceIcon from '@mui/icons-material/Place';
 import FormatListBulletedIcon from '@mui/icons-material/FormatListBulleted';
 import TrendingUpIcon from '@mui/icons-material/TrendingUp';
+import LocalGasStationIcon from '@mui/icons-material/LocalGasStation';
 import BarChartIcon from '@mui/icons-material/BarChart';
 import RouteIcon from '@mui/icons-material/Route';
 import EventRepeatIcon from '@mui/icons-material/EventRepeat';
@@ -107,6 +108,14 @@ const ReportsMenu = () => {
             link={buildLink('/reports/chart')}
             icon={<TrendingUpIcon />}
             selected={location.pathname === '/reports/chart'}
+          />
+        )}
+        {canSee('fuel') && (
+          <MenuItem
+            title="Combustible"
+            link="/reports/fuel"
+            icon={<LocalGasStationIcon />}
+            selected={location.pathname === '/reports/fuel'}
           />
         )}
         {canSee('replay') && (

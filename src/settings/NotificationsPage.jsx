@@ -1,5 +1,5 @@
 import { useCallback, useReducer, useState } from 'react';
-import { Table, TableRow, TableCell, TableHead, TableBody } from '@mui/material';
+import { Table, TableRow, TableCell, TableHead, TableBody, Typography } from '@mui/material';
 import { useAsyncTask, useScrollToLoad, pageSize } from '../reactHelper';
 import { prefixString } from '../common/util/stringUtils';
 import { formatBoolean } from '../common/util/formatter';
@@ -12,10 +12,12 @@ import TableShimmer from '../common/components/TableShimmer';
 import SearchHeader from './components/SearchHeader';
 import useSettingsStyles from './common/useSettingsStyles';
 import fetchOrThrow from '../common/util/fetchOrThrow';
+import { useAdministrator } from '../common/util/permissions';
 
 const NotificationsPage = () => {
   const { classes } = useSettingsStyles();
   const t = useTranslation();
+  const admin = useAdministrator();
 
   const [reloadKey, reload] = useReducer((k) => k + 1, 0);
   const [items, setItems] = useState([]);
@@ -81,12 +83,24 @@ const NotificationsPage = () => {
               <TableCell>{formatList('alarm', item.attributes.alarms)}</TableCell>
               <TableCell>{formatList('notificator', item.notificators)}</TableCell>
               <TableCell className={classes.columnAction} padding="none">
-                <CollectionActions
-                  itemId={item.id}
-                  editPath="/settings/notification"
-                  endpoint="notifications"
-                  onReload={reload}
-                />
+                {/* Los avisos que configura Telcon (gestionTelcon) el cliente no los edita ni borra;
+                    el servidor lo rechaza igual (ClientRestrictions.checkNotification). */}
+                {!admin && item.attributes?.gestionTelcon ? (
+                  <Typography
+                    variant="caption"
+                    color="text.secondary"
+                    sx={{ px: 1, whiteSpace: 'nowrap' }}
+                  >
+                    La administra Telcon
+                  </Typography>
+                ) : (
+                  <CollectionActions
+                    itemId={item.id}
+                    editPath="/settings/notification"
+                    endpoint="notifications"
+                    onReload={reload}
+                  />
+                )}
               </TableCell>
             </TableRow>
           ))}

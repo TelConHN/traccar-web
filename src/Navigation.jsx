@@ -30,6 +30,7 @@ const TripReportPage = lazy(() => import('./reports/TripReportPage'));
 const StopReportPage = lazy(() => import('./reports/StopReportPage'));
 const SummaryReportPage = lazy(() => import('./reports/SummaryReportPage'));
 const ChartReportPage = lazy(() => import('./reports/ChartReportPage'));
+const FuelReportPage = lazy(() => import('./reports/FuelReportPage'));
 const DriversPage = lazy(() => import('./settings/DriversPage'));
 const DriverPage = lazy(() => import('./settings/DriverPage'));
 const ProtocolsPage = lazy(() => import('./settings/ProtocolsPage'));
@@ -233,6 +234,7 @@ const Navigation = () => {
             <Route path="combined" element={<CombinedReportPage />} />
             <Route path="chart" element={<ChartReportPage />} />
             <Route path="events" element={<EventReportPage />} />
+            <Route path="fuel" element={<FuelReportPage />} />
             <Route path="geofences" element={<GeofenceReportPage />} />
             <Route path="route" element={<PositionsReportPage />} />
             <Route path="stops" element={<StopReportPage />} />
