@@ -301,15 +301,35 @@ const FuelReportPage = () => {
       ? Math.max(1, ...detailRows.map(({ item }) => capacityOf(item) || 0))
       : Math.max(1, ...detailRows.filter(({ item }) => item).map(({ item }) => barValue(item)));
   const dayItem = isDay ? detailRows[0]?.item : null;
-  const segmentsText = (item) =>
-    item.segments.length
-      ? item.segments
-          .map(
-            (s) =>
-              `${dayjs(s.start).format('HH:mm')} – ${s.open ? 'ahora' : dayjs(s.end).format('HH:mm')}`,
-          )
-          .join(' · ')
-      : 'No encendió';
+  // El texto junta los tramos separados por apagones cortos (menos de 5 min) y, si aun así quedan
+  // muchos, resume en vez de listarlos todos. La barra de abajo sigue mostrando cada tramo tal cual
+  // y el total de horas es el del servidor, así que no se pierde ni se inventa tiempo.
+  const SHORT_GAP = 5 * 60 * 1000;
+  const segmentsText = (item) => {
+    if (!item.segments.length) {
+      return 'No encendió';
+    }
+    const joined = [];
+    item.segments.forEach((s) => {
+      const last = joined[joined.length - 1];
+      if (last && !last.open && new Date(s.start) - new Date(last.end) < SHORT_GAP) {
+        last.end = s.end;
+        last.open = s.open;
+      } else {
+        joined.push({ ...s });
+      }
+    });
+    const range = (s) =>
+      `${dayjs(s.start).format('HH:mm')} – ${s.open ? 'ahora' : dayjs(s.end).format('HH:mm')}`;
+    if (joined.length <= 3) {
+      return joined.map(range).join(' · ');
+    }
+    return `${joined.length} veces, de ${dayjs(joined[0].start).format('HH:mm')} a ${
+      joined[joined.length - 1].open
+        ? 'ahora'
+        : dayjs(joined[joined.length - 1].end).format('HH:mm')
+    }`;
+  };
   const hovered = hoverDay != null ? detailRows[hoverDay] : null;
   const totals = selected ? totalsFor(selected.device.id) : null;
 
@@ -699,6 +719,9 @@ const FuelReportPage = () => {
                             return (
                               <Box
                                 key={s.start}
+                                title={`${dayjs(s.start).format('HH:mm')} – ${
+                                  s.open ? 'ahora' : dayjs(s.end).format('HH:mm')
+                                }`}
                                 sx={{
                                   position: 'absolute',
                                   top: 0,
