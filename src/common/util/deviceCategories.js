@@ -7,6 +7,7 @@ export default [
   'car',
   'camper',
   'crane',
+  'generator',
   'helicopter',
   'motorcycle',
   'person',

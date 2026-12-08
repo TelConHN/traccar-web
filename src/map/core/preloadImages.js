@@ -12,6 +12,7 @@ import carSvg from '@material-symbols/svg-600/outlined/directions_car.svg';
 import camperSvg from '@material-symbols/svg-600/outlined/rv_hookup.svg';
 import craneSvg from '@material-symbols/svg-600/outlined/precision_manufacturing.svg';
 import defaultSvg from '@material-symbols/svg-600/outlined/location_on.svg';
+import generatorSvg from '@material-symbols/svg-600/outlined/electric_bolt.svg';
 import startSvg from '@material-symbols/svg-600/outlined/play_circle.svg';
 import finishSvg from '@material-symbols/svg-600/outlined/stop_circle.svg';
 import helicopterSvg from '@material-symbols/svg-600/outlined/helicopter.svg';
@@ -54,6 +55,7 @@ export const mapIcons = {
   crane: craneSvg,
   default: defaultSvg,
   finish: finishSvg,
+  generator: generatorSvg,
   helicopter: helicopterSvg,
   motorcycle: motorcycleSvg,
   person: personSvg,

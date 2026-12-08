@@ -39,6 +39,7 @@ import {
   useRestriction,
 } from '../util/permissions';
 import usePositionAttributes from '../attributes/usePositionAttributes';
+import { withDeviceLabels } from '../util/deviceKind';
 import { devicesActions } from '../../store';
 import { useCatch, useCatchCallback } from '../../reactHelper';
 import { useAttributePreference } from '../util/preferences';
@@ -142,7 +143,7 @@ const StatusCard = ({ deviceId, position, onClose, disableActions, desktopPaddin
 
   const deviceImage = device?.attributes?.deviceImage;
 
-  const positionAttributes = usePositionAttributes(t);
+  const positionAttributes = withDeviceLabels(usePositionAttributes(t), device, t);
   const positionItems = useAttributePreference(
     'positionItems',
     'fixTime,address,speed,totalDistance',

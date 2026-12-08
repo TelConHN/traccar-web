@@ -25,6 +25,7 @@ import { useTranslation } from '../common/components/LocalizationProvider';
 import PositionValue from '../common/components/PositionValue';
 import AttributeName from '../common/components/AttributeName';
 import usePositionAttributes from '../common/attributes/usePositionAttributes';
+import { withDeviceLabels } from '../common/util/deviceKind';
 import BackIcon from '../common/components/BackIcon';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 import { formatTime } from '../common/util/formatter';
@@ -145,6 +146,7 @@ const PositionPage = () => {
   );
 
   const device = storeDevice || extraDevice;
+  const deviceLabels = withDeviceLabels(positionAttributes, device, t);
   const extraDevices = useMemo(
     () => (extraDevice && !storeDevice ? { [extraDevice.id]: extraDevice } : null),
     [extraDevice, storeDevice],
@@ -256,7 +258,7 @@ const PositionPage = () => {
                         <TableRow key={property}>
                           <TableCell>{property}</TableCell>
                           <TableCell>
-                            <strong>{positionAttributes[property]?.name}</strong>
+                            <strong>{deviceLabels[property]?.name}</strong>
                           </TableCell>
                           <TableCell className={classes.breakAll}>
                             <PositionValue position={item} property={property} />
@@ -269,7 +271,7 @@ const PositionPage = () => {
                         <TableCell>{attribute}</TableCell>
                         <TableCell>
                           <strong>
-                            <AttributeName attribute={positionAttributes[attribute]} />
+                            <AttributeName attribute={deviceLabels[attribute]} />
                           </strong>
                         </TableCell>
                         <TableCell className={classes.breakAll}>
