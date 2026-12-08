@@ -23,7 +23,12 @@ import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import { useTranslation } from '../../common/components/LocalizationProvider';
-import { useAdministrator, useManager, useRestriction } from '../../common/util/permissions';
+import {
+  useAdministrator,
+  useFeatureDenied,
+  useManager,
+  useRestriction,
+} from '../../common/util/permissions';
 import useFeatures from '../../common/util/useFeatures';
 import MenuItem from '../../common/components/MenuItem';
 
@@ -59,6 +64,8 @@ const SettingsMenu = () => {
   const readonly = useRestriction('readonly');
   const admin = useAdministrator();
   const manager = useManager();
+  // «Sin comandos» en la cuenta (panel de administración).
+  const commandsDenied = useFeatureDenied('sinComandos');
   const userId = useSelector((state) => state.session.user.id);
   const supportLink = useSelector((state) => state.session.server.attributes.support);
   const billingLink = useSelector((state) => state.session.user.attributes.billingLink);
@@ -154,7 +161,7 @@ const SettingsMenu = () => {
                 selected={location.pathname.startsWith('/settings/maintenance')}
               />
             )}
-            {!features.disableSavedCommands && (
+            {!features.disableSavedCommands && !commandsDenied && (
               <MenuItem
                 title={t('sharedSavedCommands')}
                 link="/settings/commands"

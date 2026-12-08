@@ -41,6 +41,17 @@ export const allowedReportKeys = (user) => {
   return String(value).split(',').filter(Boolean);
 };
 
+// «Permisos en la app» del panel de administración: sin recorrido (sinRecorrido) o sin comandos
+// (sinComandos), puestos en la cuenta (todos sus vehículos) o en el vehículo. El servidor también lo
+// rechaza (ClientRestrictions.deniedFor); aquí solo se esconde lo que no se puede usar.
+export const featureDenied = (user, device, key) =>
+  !user?.administrator && !!(user?.attributes?.[key] || device?.attributes?.[key]);
+
+export const useFeatureDenied = (key, deviceId) =>
+  useSelector((state) =>
+    featureDenied(state.session.user, deviceId != null ? state.devices.items[deviceId] : null, key),
+  );
+
 export const useReportAllowed = (key) =>
   useSelector((state) => {
     const { user, server } = state.session;

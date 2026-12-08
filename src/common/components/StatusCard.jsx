@@ -36,6 +36,7 @@ import {
   useAdministrator,
   useDeviceReadonly,
   useReportAllowed,
+  useFeatureDenied,
   useRestriction,
 } from '../util/permissions';
 import usePositionAttributes from '../attributes/usePositionAttributes';
@@ -133,7 +134,10 @@ const StatusCard = ({ deviceId, position, onClose, disableActions, desktopPaddin
   const administrator = useAdministrator();
   const readonly = useRestriction('readonly');
   const deviceReadonly = useDeviceReadonly();
+  // Lo que el cliente no tiene no se le muestra, ni apagado.
   const replayAllowed = useReportAllowed('replay');
+  const replayDenied = useFeatureDenied('sinRecorrido', deviceId);
+  const commandsDenied = useFeatureDenied('sinComandos', deviceId);
 
   const shareDisabled = useSelector((state) => state.session.server.attributes.disableShare);
   const user = useSelector((state) => state.session.user);
@@ -269,22 +273,26 @@ const StatusCard = ({ deviceId, position, onClose, disableActions, desktopPaddin
                     <PendingIcon />
                   </IconButton>
                 </Tooltip>
-                <Tooltip title={t('reportReplay')}>
-                  <IconButton
-                    onClick={() => navigate(`/replay?deviceId=${deviceId}`)}
-                    disabled={disableActions || !position || !replayAllowed}
-                  >
-                    <RouteIcon />
-                  </IconButton>
-                </Tooltip>
-                <Tooltip title={t('commandTitle')}>
-                  <IconButton
-                    onClick={() => navigate(`/settings/device/${deviceId}/command`)}
-                    disabled={disableActions}
-                  >
-                    <SendIcon />
-                  </IconButton>
-                </Tooltip>
+                {replayAllowed && !replayDenied && (
+                  <Tooltip title={t('reportReplay')}>
+                    <IconButton
+                      onClick={() => navigate(`/replay?deviceId=${deviceId}`)}
+                      disabled={disableActions || !position}
+                    >
+                      <RouteIcon />
+                    </IconButton>
+                  </Tooltip>
+                )}
+                {!commandsDenied && (
+                  <Tooltip title={t('commandTitle')}>
+                    <IconButton
+                      onClick={() => navigate(`/settings/device/${deviceId}/command`)}
+                      disabled={disableActions}
+                    >
+                      <SendIcon />
+                    </IconButton>
+                  </Tooltip>
+                )}
                 {/* Editar y borrar el vehículo es de TelConHN: el cliente no los ve, ni apagados.
                     Un botón que nunca se puede usar solo enseña a no mirar la barra. */}
                 {!deviceReadonly && (

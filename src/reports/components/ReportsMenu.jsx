@@ -16,7 +16,12 @@ import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
 import { useSelector } from 'react-redux';
 import { useLocation } from 'react-router-dom';
 import { useTranslation } from '../../common/components/LocalizationProvider';
-import { allowedReportKeys, useAdministrator, useRestriction } from '../../common/util/permissions';
+import {
+  allowedReportKeys,
+  useAdministrator,
+  useFeatureDenied,
+  useRestriction,
+} from '../../common/util/permissions';
 import MenuItem from '../../common/components/MenuItem';
 
 const ReportsMenu = () => {
@@ -29,6 +34,8 @@ const ReportsMenu = () => {
   const allowedReports = allowedReportKeys(useSelector((state) => state.session.user));
 
   const canSee = (key) => admin || allowedReports.includes(key);
+  // «Sin recorrido» en la cuenta (panel de administración): la repetición no se ofrece.
+  const replayDenied = useFeatureDenied('sinRecorrido');
 
   const buildLink = (path) => {
     const sourceParams = new URLSearchParams(location.search);
@@ -118,7 +125,7 @@ const ReportsMenu = () => {
             selected={location.pathname === '/reports/fuel'}
           />
         )}
-        {canSee('replay') && (
+        {canSee('replay') && !replayDenied && (
           <MenuItem title={t('reportReplay')} link={buildLink('/replay')} icon={<RouteIcon />} />
         )}
         {canSee('route') && (

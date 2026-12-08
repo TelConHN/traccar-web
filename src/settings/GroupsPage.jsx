@@ -13,7 +13,7 @@ import AddFab from './components/AddFab';
 import CollectionActions from './components/CollectionActions';
 import TableShimmer from '../common/components/TableShimmer';
 import SearchHeader from './components/SearchHeader';
-import { useRestriction } from '../common/util/permissions';
+import { useFeatureDenied, useRestriction } from '../common/util/permissions';
 import useSettingsStyles from './common/useSettingsStyles';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 
@@ -23,6 +23,7 @@ const GroupsPage = () => {
   const t = useTranslation();
 
   const limitCommands = useRestriction('limitCommands');
+  const commandsDenied = useFeatureDenied('sinComandos');
   const shareDisabled = useSelector((state) => state.session.server.attributes.disableShare);
   const user = useSelector((state) => state.session.user);
 
@@ -99,7 +100,7 @@ const GroupsPage = () => {
                   onReload={reload}
                   customActions={[
                     actionConnections,
-                    ...(!limitCommands ? [actionCommand] : []),
+                    ...(!limitCommands && !commandsDenied ? [actionCommand] : []),
                     ...(!shareDisabled && !user.temporary ? [actionShare] : []),
                   ]}
                 />
