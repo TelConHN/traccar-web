@@ -147,6 +147,19 @@ const StatusCard = ({ deviceId, position, onClose, disableActions, desktopPaddin
 
   const deviceImage = device?.attributes?.deviceImage;
   const showEngineHours = [true, 'true'].includes(device?.attributes?.showEngineHours);
+  // Lo que no se mueve (generador, bomba…): velocidad y distancia no dicen nada. Se elige por
+  // vehículo en el admin (Permisos en la app), sin tocar la cuenta (que puede tener también carros).
+  const fixedEquipment = [true, 'true'].includes(device?.attributes?.sinMovimiento);
+  const motionItems = [
+    'speed',
+    'course',
+    'motion',
+    'odometer',
+    'totalDistance',
+    'distance',
+    'obdOdometer',
+    'obdSpeed',
+  ];
 
   const positionAttributes = withDeviceLabels(usePositionAttributes(t), device, t);
   const positionItems = useAttributePreference(
@@ -233,6 +246,7 @@ const StatusCard = ({ deviceId, position, onClose, disableActions, desktopPaddin
                           ? ['hours']
                           : []),
                       ]
+                        .filter((key) => !fixedEquipment || !motionItems.includes(key))
                         .filter(
                           (key) =>
                             position.hasOwnProperty(key) ||
