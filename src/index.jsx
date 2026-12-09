@@ -14,6 +14,19 @@ import AppThemeProvider from './AppThemeProvider';
 
 preloadImages();
 
+// Tras cada despliegue cambian los nombres de los archivos de la app (MainMap-xxxx.js...). Una
+// pestaña abierta desde antes pide los viejos, que ya no existen, y queda en blanco con «Failed to
+// fetch dynamically imported module». Vite avisa con este evento: se recarga para tomar la versión
+// nueva. Como mucho una vez por minuto, por si el archivo de verdad no está (no entrar en bucle).
+window.addEventListener('vite:preloadError', (event) => {
+  const last = Number(sessionStorage.getItem('reloadOnNewVersion') || 0);
+  if (Date.now() - last > 60000) {
+    sessionStorage.setItem('reloadOnNewVersion', String(Date.now()));
+    event.preventDefault();
+    window.location.reload();
+  }
+});
+
 const root = createRoot(document.getElementById('root'));
 root.render(
   <ErrorBoundary>

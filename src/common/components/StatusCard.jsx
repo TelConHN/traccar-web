@@ -146,6 +146,7 @@ const StatusCard = ({ deviceId, position, onClose, disableActions, desktopPaddin
   const device = useSelector((state) => state.devices.items[deviceId]);
 
   const deviceImage = device?.attributes?.deviceImage;
+  const showEngineHours = [true, 'true'].includes(device?.attributes?.showEngineHours);
 
   const positionAttributes = withDeviceLabels(usePositionAttributes(t), device, t);
   const positionItems = useAttributePreference(
@@ -225,10 +226,18 @@ const StatusCard = ({ deviceId, position, onClose, disableActions, desktopPaddin
                         !positionItems.split(',').includes('driverUniqueId')
                           ? ['driverUniqueId']
                           : []),
+                        // Horas de funcionamiento: las activa Telcon por vehículo desde el admin
+                        // (Calibrar combustible → Horas de motor), sin tocar la cuenta. Traccar
+                        // no las guarda hasta el primer rato encendido: mientras tanto salen en 0.
+                        ...(showEngineHours && !positionItems.split(',').includes('hours')
+                          ? ['hours']
+                          : []),
                       ]
                         .filter(
                           (key) =>
-                            position.hasOwnProperty(key) || position.attributes.hasOwnProperty(key),
+                            position.hasOwnProperty(key) ||
+                            position.attributes.hasOwnProperty(key) ||
+                            (key === 'hours' && showEngineHours),
                         )
                         .map((key) => (
                           <StatusRow
@@ -238,7 +247,14 @@ const StatusCard = ({ deviceId, position, onClose, disableActions, desktopPaddin
                             }
                             content={
                               <PositionValue
-                                position={position}
+                                position={
+                                  key === 'hours' && !position.attributes.hasOwnProperty('hours')
+                                    ? {
+                                        ...position,
+                                        attributes: { ...position.attributes, hours: 0 },
+                                      }
+                                    : position
+                                }
                                 property={position.hasOwnProperty(key) ? key : null}
                                 attribute={position.hasOwnProperty(key) ? null : key}
                               />
