@@ -620,6 +620,8 @@
     "alarmFootBrake": "Foot Brake",
     "alarmFuelLeak": "Fuel Leak",
     "alarmLowFuel": "Low Fuel",
+    "alarmVehicleBatteryLow": "Vehicle battery low",
+    "alarmGpsBatteryLow": "GPS internal battery low",
     "alarmTampering": "Tampering",
     "alarmRemoving": "Removal",
     "alarmLowVoltage": "Low voltage (measured by the platform)",

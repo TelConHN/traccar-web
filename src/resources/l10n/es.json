@@ -621,6 +621,8 @@
     "alarmFootBrake": "Freno de pie",
     "alarmFuelLeak": "Fuga de combustible",
     "alarmLowFuel": "Combustible bajo",
+    "alarmVehicleBatteryLow": "Batería del vehículo baja",
+    "alarmGpsBatteryLow": "Batería interna del GPS baja",
     "alarmTampering": "Manipulación",
     "alarmRemoving": "Desmontaje",
     "alarmLowVoltage": "Voltaje bajo (medido por la plataforma)",

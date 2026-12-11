@@ -31,6 +31,8 @@ const PLATFORM_ALARMS = ['powerDisconnected', 'lowVoltage', 'powerReconnected'];
 // (el servidor lo rechaza en ClientRestrictions.checkNotification).
 const FUEL_TYPES = ['deviceFuelDrop', 'deviceFuelIncrease'];
 const FUEL_ALARMS = ['lowFuel'];
+// Avisos de batería: necesitan un límite por unidad, que pone Telcon en el admin.
+const BATTERY_ALARMS = ['vehicleBatteryLow', 'gpsBatteryLow'];
 
 const NotificationPage = () => {
   const { classes } = useSettingsStyles();
@@ -44,7 +46,7 @@ const NotificationPage = () => {
       key: unprefixString('alarm', it),
       name: t(it),
     }))
-    .filter((it) => admin || !FUEL_ALARMS.includes(it.key));
+    .filter((it) => admin || ![...FUEL_ALARMS, ...BATTERY_ALARMS].includes(it.key));
 
   const managed = !admin && Boolean(item?.attributes?.gestionTelcon);
 
