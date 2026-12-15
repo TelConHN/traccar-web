@@ -4,6 +4,7 @@ import { map } from './core/MapView';
 import MapMarkers from './MapMarkers';
 import { formatTime, getStatusColor } from '../common/util/formatter';
 import { mapIconKey } from './core/preloadImages';
+import { dibujo3d, gira3d } from './core/vehiculos3d';
 import { useAttributePreference } from '../common/util/preferences';
 import { fromMapCoordinates } from './core/mapUtil';
 
@@ -62,15 +63,20 @@ const MapPositionMarkers = ({
       ? position.attributes.color || getStatusColor(device.status)
       : 'neutral';
     const titles = { name: device.name, fixTime: formatTime(position.fixTime, 'seconds') };
+    // Ícono 3D (lo activa el admin con el atributo icono3d): el vehículo apunta hacia donde va, con
+    // el mismo rumbo de la flecha del clásico, así que no lleva flecha. Sin tipo, el genérico 3D.
+    const dibujo = device.attributes?.icono3d === true ? dibujo3d(device.category) : null;
     return {
       id: position.id,
       deviceId: position.deviceId,
       latitude: position.latitude,
       longitude: position.longitude,
-      image: `${mapIconKey(device.category)}-${color}`,
+      image: dibujo ? `${dibujo}-3d-${color}` : `${mapIconKey(device.category)}-${color}`,
       title: titles[titleField || 'name'],
       rotation: position.course,
-      direction: showDirection,
+      direction: dibujo ? false : showDirection,
+      tresD: Boolean(dibujo),
+      giro: dibujo && gira3d(dibujo) ? position.course || 0 : 0,
     };
   };
 

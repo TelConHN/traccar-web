@@ -8,7 +8,7 @@ import { useTheme } from '@mui/material';
 import MapSwitcher from '../control/MapSwitcher';
 import { useAttributePreference, usePreference } from '../../common/util/preferences';
 import usePersistedState from '../../common/util/usePersistedState';
-import { mapImages } from './preloadImages';
+import { armarImagen, mapImages, tamanoImagen } from './preloadImages';
 import useMapStyles from './useMapStyles';
 import { useAsyncTask } from '../../reactHelper';
 
@@ -77,6 +77,26 @@ let recargarEstiloMontado = null;
 // MapView al montarse (aplica el estilo al montarse).
 map.on('webglcontextlost', () => updateReadyValue(false));
 map.on('webglcontextrestored', () => recargarEstiloMontado?.());
+// Las imágenes se arman cuando el mapa las pide por primera vez (preloadImages.js). Armar es
+// asíncrono y MapLibre salta el ícono si no se agrega aquí mismo: se pone uno transparente del
+// mismo tamaño y se reemplaza con updateImage al estar listo (exige el mismo tamaño).
+map.on('styleimagemissing', ({ id }) => {
+  if (map.hasImage(id)) return;
+  const opciones = { pixelRatio: window.devicePixelRatio };
+  if (mapImages[id]) {
+    map.addImage(id, mapImages[id], opciones);
+    return;
+  }
+  const tamano = tamanoImagen(id);
+  if (!tamano) return;
+  const lado = Math.trunc(tamano * window.devicePixelRatio);
+  map.addImage(id, { width: lado, height: lado, data: new Uint8Array(lado * lado * 4) }, opciones);
+  armarImagen(id).then((imagen) => {
+    if (map.hasImage(id) && imagen.width === lado && imagen.height === lado)
+      map.updateImage(id, imagen);
+  });
+});
+
 const initMap = async () => {
   if (ready) return;
   if (!map.hasImage('background')) {

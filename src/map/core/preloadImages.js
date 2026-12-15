@@ -1,6 +1,7 @@
 import { grey } from '@mui/material/colors';
 import { createTheme } from '@mui/material';
 import { loadImage, prepareIcon } from './mapUtil';
+import { TAMANO_3D, esDibujo3d, svg3d } from './vehiculos3d';
 
 import directionSvg from '../../resources/images/direction.svg';
 import backgroundSvg from '../../resources/images/background.svg';
@@ -112,6 +113,10 @@ export const eventIcons = {
 
 export const eventIconKey = (type) => (eventIcons.hasOwnProperty(type) ? type : 'alarm');
 
+// Imágenes del mapa ya armadas (nombre → ImageData). Se arman la primera vez que el mapa pide
+// cada una (MapView.jsx, evento styleimagemissing), no todas al abrir: antes se armaban las 113
+// combinaciones de ícono y color aunque la cuenta solo tuviera carros (~1 s en escritorio, ~2 s en
+// un celular lento). Al cambiar de estilo de mapa, MapView vuelve a poner las que ya están aquí.
 export const mapImages = {};
 
 const theme = createTheme({
@@ -120,28 +125,63 @@ const theme = createTheme({
   },
 });
 
-export default async () => {
-  const background = await loadImage(backgroundSvg);
-  mapImages.background = await prepareIcon(background);
-  mapImages.direction = await prepareIcon(await loadImage(directionSvg));
-  await Promise.all(
-    Object.keys(mapIcons).map(async (key) => {
-      const results = [];
-      ['info', 'success', 'error', 'neutral'].forEach((color) => {
-        results.push(
-          loadImage(mapIcons[key]).then((icon) => {
-            mapImages[`${key}-${color}`] = prepareIcon(background, icon, theme.palette[color].main);
-          }),
-        );
-      });
-      await Promise.all(results);
-    }),
-  );
-  await Promise.all(
-    Object.keys(eventIcons).map((key) =>
-      loadImage(eventIcons[key]).then((icon) => {
-        mapImages[key] = prepareIcon(background, icon, theme.palette.neutral.main);
-      }),
-    ),
-  );
+// Tamaño en px CSS de cada imagen: MapView pone una transparente de ese tamaño mientras se arma.
+const TAMANO_FONDO = 48; // background.svg
+const TAMANO_FLECHA = 56; // direction.svg
+
+const colorDe = (nombre) => theme.palette[nombre]?.main ?? theme.palette.neutral.main;
+
+const fuentes = {};
+const cargar = (url) => {
+  fuentes[url] ??= loadImage(url);
+  return fuentes[url];
 };
+
+// Nombres que se piden: 'background', 'direction', '<categoría>-<color>' (clásico),
+// '<dibujo>-3d-<color>' (vehiculos3d.js) y '<evento>' (informes).
+const receta = (nombre) => {
+  if (nombre === 'background')
+    return { tamano: TAMANO_FONDO, armar: async () => prepareIcon(await cargar(backgroundSvg)) };
+  if (nombre === 'direction')
+    return { tamano: TAMANO_FLECHA, armar: async () => prepareIcon(await cargar(directionSvg)) };
+  const conFondo = (icono, color) => ({
+    tamano: TAMANO_FONDO,
+    armar: async () =>
+      prepareIcon(await cargar(backgroundSvg), await cargar(icono), colorDe(color)),
+  });
+  if (eventIcons.hasOwnProperty(nombre)) return conFondo(eventIcons[nombre], 'neutral');
+  const partes = nombre.split('-');
+  if (partes.length === 2 && mapIcons.hasOwnProperty(partes[0]))
+    return conFondo(mapIcons[partes[0]], partes[1]);
+  if (partes.length === 3 && partes[1] === '3d' && esDibujo3d(partes[0])) {
+    return {
+      tamano: TAMANO_3D,
+      armar: async () => {
+        const svg = svg3d(partes[0], colorDe(partes[2]));
+        return prepareIcon(
+          await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`),
+        );
+      },
+    };
+  }
+  return null;
+};
+
+/** Tamaño en px CSS de una imagen del mapa, o null si el nombre no es de las nuestras. */
+export const tamanoImagen = (nombre) => receta(nombre)?.tamano ?? null;
+
+/** Arma (una sola vez) una imagen del mapa y la deja en mapImages. */
+const armando = {};
+export const armarImagen = (nombre) => {
+  if (mapImages[nombre]) return Promise.resolve(mapImages[nombre]);
+  armando[nombre] ??= receta(nombre)
+    .armar()
+    .then((imagen) => {
+      mapImages[nombre] = imagen;
+      return imagen;
+    });
+  return armando[nombre];
+};
+
+// Al abrir solo se arman las dos que usan todas las pantallas (fondo de los grupos y flecha).
+export default () => Promise.all([armarImagen('background'), armarImagen('direction')]);
