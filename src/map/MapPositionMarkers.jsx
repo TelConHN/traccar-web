@@ -3,8 +3,12 @@ import { useSelector } from 'react-redux';
 import { map } from './core/MapView';
 import MapMarkers from './MapMarkers';
 import { formatTime, getStatusColor } from '../common/util/formatter';
+import { speedUnitString } from '../common/util/converter';
+import speedLimit from '../common/util/speedLimit';
+import movingSpeed from '../common/util/movingSpeed';
+import { useTranslation } from '../common/components/LocalizationProvider';
 import { mapIconKey } from './core/preloadImages';
-import { dibujo3d, gira3d } from './core/vehiculos3d';
+import { dibujo3d, esColor3d, gira3d } from './core/vehiculos3d';
 import { useAttributePreference } from '../common/util/preferences';
 import { fromMapCoordinates } from './core/mapUtil';
 
@@ -18,6 +22,8 @@ const MapPositionMarkers = ({
   disabled,
   extraDevices,
 }) => {
+  const t = useTranslation();
+  const speedUnit = useAttributePreference('speedUnit');
   const storeDevices = useSelector((state) => state.devices.items);
   // Un vehículo que no está en la lista de la cuenta (p. ej. el de un cliente abierto desde Auditoría)
   // llega aparte; sin esto su marcador no se dibujaba.
@@ -66,16 +72,31 @@ const MapPositionMarkers = ({
     // Ícono 3D (lo activa el admin con el atributo icono3d): el vehículo apunta hacia donde va, con
     // el mismo rumbo de la flecha del clásico, así que no lleva flecha. Sin tipo, el genérico 3D.
     const dibujo = device.attributes?.icono3d === true ? dibujo3d(device.category) : null;
+    // Con color elegido en el admin la carrocería es de ese color y el estado va en el halo.
+    const colorElegido = device.attributes?.icono3dColor;
+    const imagen3d = esColor3d(colorElegido)
+      ? `${dibujo}-3d-${showStatus ? color : 'sin'}-${colorElegido}`
+      : `${dibujo}-3d-${color}`;
+    // Sin conexión, la última velocidad ya no es la de ahora: no se muestra.
+    const speed =
+      showStatus && device.status !== 'online' ? null : movingSpeed(position, device, speedUnit);
     return {
       id: position.id,
       deviceId: position.deviceId,
       latitude: position.latitude,
       longitude: position.longitude,
-      image: dibujo ? `${dibujo}-3d-${color}` : `${mapIconKey(device.category)}-${color}`,
+      image: dibujo ? imagen3d : `${mapIconKey(device.category)}-${color}`,
       title: titles[titleField || 'name'],
       rotation: position.course,
       direction: dibujo ? false : showDirection,
       tresD: Boolean(dibujo),
+      ...(speed
+        ? {
+            speed: `${speed} ${speedUnitString(speedUnit, t)}`,
+            // En un recorrido pasado no se marca: el límite de ese día pudo ser otro.
+            over: Boolean(showStatus) && speed > (speedLimit(device, speedUnit)?.value ?? Infinity),
+          }
+        : {}),
       giro: dibujo && gira3d(dibujo) ? position.course || 0 : 0,
     };
   };

@@ -9,6 +9,7 @@ import MapSwitcher from '../control/MapSwitcher';
 import { useAttributePreference, usePreference } from '../../common/util/preferences';
 import usePersistedState from '../../common/util/usePersistedState';
 import { armarImagen, mapImages, tamanoImagen } from './preloadImages';
+import { addSpeedImage, isSpeedImage } from './speedImage';
 import useMapStyles from './useMapStyles';
 import { useAsyncTask } from '../../reactHelper';
 
@@ -82,6 +83,10 @@ map.on('webglcontextrestored', () => recargarEstiloMontado?.());
 // mismo tamaño y se reemplaza con updateImage al estar listo (exige el mismo tamaño).
 map.on('styleimagemissing', ({ id }) => {
   if (map.hasImage(id)) return;
+  if (isSpeedImage(id)) {
+    addSpeedImage(map, id);
+    return;
+  }
   const opciones = { pixelRatio: window.devicePixelRatio };
   if (mapImages[id]) {
     map.addImage(id, mapImages[id], opciones);

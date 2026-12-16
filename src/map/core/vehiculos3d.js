@@ -4,6 +4,8 @@
 //
 // Cada dibujo ocupa una caja de 64×64 con el frente hacia arriba (rumbo 0 = norte). La carrocería
 // va del color del estado (en línea, desconectado, desconocido), en tres tonos para dar volumen.
+// Si el admin eligió un color para la unidad (atributo `icono3dColor`), la carrocería va de ese color
+// y el estado pasa a un halo alrededor.
 
 export const TAMANO_3D = 64;
 // Se dibuja a 64 px para que quede nítido y en el mapa se muestra más chico, según el zoom:
@@ -15,6 +17,27 @@ export const ESCALAS_3D = [
   [15, 0.6],
   [18, 0.8],
 ];
+
+// Colores de carrocería que se pueden elegir en el admin (api/src/services/iconosMapa.js: mismas claves).
+const COLORES = {
+  blanco: '#f2f4f5',
+  negro: '#25282b',
+  plata: '#b9c0c5',
+  gris: '#6b7378',
+  rojo: '#c62828',
+  azul: '#1f5fbf',
+  verde: '#2f7d3b',
+  amarillo: '#f2c018',
+  naranja: '#ee7a1a',
+  cafe: '#75492c',
+};
+
+// El halo usa tonos más vivos que los del tema: tiene que distinguirse de una carrocería del mismo color.
+const HALOS = { success: '#1fbf3a', error: '#ff2a2a', neutral: '#8c969c' };
+
+// Aire alrededor del dibujo para que el halo no se corte. La caja crece, el vehículo mide lo mismo.
+const MARGEN_HALO = 8;
+export const TAMANO_3D_COLOR = TAMANO_3D + 2 * MARGEN_HALO;
 
 // Categoría de Traccar → dibujo. Una categoría desconocida (o sin categoría) usa el genérico.
 const DIBUJO = {
@@ -50,6 +73,7 @@ const NO_GIRA = new Set(['gen']);
 export const dibujo3d = (category) => DIBUJO[category] ?? 'generico';
 export const gira3d = (dibujo) => !NO_GIRA.has(dibujo);
 export const esDibujo3d = (dibujo) => Object.hasOwn(PIEZAS, dibujo);
+export const esColor3d = (color) => Object.hasOwn(COLORES, color);
 
 const mezclar = (hex, con, t) => {
   const n = Number.parseInt(hex.slice(1), 16);
@@ -311,4 +335,28 @@ export function svg3d(dibujo, color) {
 <filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.6"/></filter>
 </defs>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${TAMANO_3D}" height="${TAMANO_3D}" viewBox="0 0 64 64">${defs}${PIEZAS[dibujo](t)}</svg>`;
+}
+
+/**
+ * El dibujo con el color elegido para la unidad. `estado`: 'success', 'error' o 'neutral' → halo de
+ * ese color; null → sin halo (pantallas que no muestran el estado, como la reproducción de ruta).
+ */
+export function svg3dColor(dibujo, color, estado) {
+  const caja = `${-MARGEN_HALO} ${-MARGEN_HALO} ${TAMANO_3D_COLOR} ${TAMANO_3D_COLOR}`;
+  const svg = svg3d(dibujo, COLORES[color]).replace(
+    /width="\d+" height="\d+" viewBox="0 0 64 64"/,
+    `width="${TAMANO_3D_COLOR}" height="${TAMANO_3D_COLOR}" viewBox="${caja}"`,
+  );
+  if (!estado) return svg;
+  // Silueta del vehículo (la curva del alfa descarta su sombra), ensanchada: un borde nítido y otro difuso.
+  const halo = `<filter id="halo" filterUnits="userSpaceOnUse" x="${-MARGEN_HALO}" y="${-MARGEN_HALO}" width="${TAMANO_3D_COLOR}" height="${TAMANO_3D_COLOR}" color-interpolation-filters="sRGB">
+<feComponentTransfer in="SourceAlpha" result="a"><feFuncA type="linear" slope="4" intercept="-1.9"/></feComponentTransfer>
+<feMorphology in="a" operator="dilate" radius="2.4" result="g"/>
+<feGaussianBlur in="g" stdDeviation=".7" result="n"/><feGaussianBlur in="g" stdDeviation="2.4" result="s"/>
+<feFlood flood-color="${HALOS[estado] ?? HALOS.neutral}" result="c"/>
+<feComposite in="c" in2="n" operator="in" result="cn"/><feComposite in="c" in2="s" operator="in" result="cs"/>
+<feMerge><feMergeNode in="cs"/><feMergeNode in="cn"/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
+  return svg
+    .replace('</defs>', `${halo}</defs><g filter="url(#halo)">`)
+    .replace('</svg>', '</g></svg>');
 }

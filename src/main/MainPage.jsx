@@ -236,6 +236,7 @@ const MainPage = () => {
         <StatusCard
           deviceId={selectedDeviceId}
           position={selectedPosition}
+          forceExpanded={tour.abierto}
           onClose={() => dispatch(devicesActions.selectId(null))}
           desktopPadding={features.disableDeviceList ? 0 : theme.dimensions.drawerWidthDesktop}
         />

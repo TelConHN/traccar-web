@@ -4,6 +4,7 @@ import useFeatures from '../../common/util/useFeatures';
 import dimensions from '../../common/theme/dimensions';
 import { map } from '../core/MapView';
 import { usePrevious } from '../../reactHelper';
+import usePersistedState from '../../common/util/usePersistedState';
 import { useAttributePreference } from '../../common/util/preferences';
 import { toMapCoordinates } from '../core/mapUtil';
 
@@ -21,6 +22,9 @@ const MapSelectedDevice = () => {
 
   const previousPosition = usePrevious(position);
 
+  const [cardExpanded] = usePersistedState('statusCardExpanded', false);
+  const previousCardExpanded = usePrevious(cardExpanded);
+
   useEffect(() => {
     const positionChanged =
       position &&
@@ -31,13 +35,17 @@ const MapSelectedDevice = () => {
     if (
       (currentId !== previousId ||
         currentTime !== previousTime ||
+        (cardExpanded && previousCardExpanded === false) ||
         (mapFollow && positionChanged)) &&
       position
     ) {
+      // El vehículo queda en el centro del mapa que deja libre la tarjeta, sin salirse por arriba.
+      const card = cardExpanded ? dimensions.popupMapOffsetExpanded : dimensions.popupMapOffset;
+      const offset = Math.min(card / 2, map.getContainer().clientHeight / 2 - 50);
       map.easeTo({
         center: toMapCoordinates(position.longitude, position.latitude),
         zoom: Math.max(map.getZoom(), selectZoom),
-        offset: [0, features.disableStatusCard ? 0 : -dimensions.popupMapOffset / 2],
+        offset: [0, features.disableStatusCard ? 0 : -offset],
       });
     }
   }, [
@@ -49,6 +57,8 @@ const MapSelectedDevice = () => {
     position,
     previousPosition,
     selectZoom,
+    cardExpanded,
+    previousCardExpanded,
     features.disableStatusCard,
   ]);
 

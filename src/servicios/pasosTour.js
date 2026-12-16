@@ -236,7 +236,7 @@ export function pasosMapa({
       alMostrar: () => mostrarTarjeta(),
       objetivo: 'tarjeta',
       texto: [
-        'Al tocar un vehículo se abre su tarjeta, como esta:',
+        'Al tocar un vehículo se abre su tarjeta: la franja de color dice si está en línea y a cuánto va. Tocá la franja para ver u ocultar el detalle:',
         '· Hora — cuándo mandó la última posición.',
         '· Velocidad — a cuánto iba en ese momento.',
         '· Encendido — si el motor estaba andando.',
@@ -252,7 +252,7 @@ export function pasosMapa({
       // En el teléfono la tarjeta y la explicación comparten la pantalla: la tarjeta ya dice el
       // nombre de cada dato, así que alcanza con un párrafo corto que no la tape.
       textoMovil: [
-        'Esta es la tarjeta del vehículo. De arriba hacia abajo: cuándo mandó la última posición, a qué velocidad iba, si el motor está encendido, la batería del carro, si está bloqueado y lo que lleva recorrido',
+        'La franja de color dice si está en línea y a cuánto va; tocala para ver u ocultar el detalle: cuándo mandó la última posición, si el motor está encendido, la batería del carro y lo que lleva recorrido',
         sensores.length ? `, además de ${sensores.join(' y ')}.` : '.',
       ].join(''),
       consejoMovil: null,
@@ -263,7 +263,7 @@ export function pasosMapa({
       alMostrar: () => mostrarTarjeta(),
       objetivo: 'acciones-tarjeta',
       texto:
-        'En la tarjeta: «…» para abrirlo en Google Maps o compartirlo, el icono de recorrido para ver por dónde anduvo, y el de enviar para mandarle un comando al equipo (por ejemplo, bloquear el motor si tenés ese servicio).',
+        'En la tarjeta: «Recorrido» para ver por dónde anduvo, «Comandos» para mandarle una orden al equipo (por ejemplo, bloquear el motor si tenés ese servicio) y «Más» para abrirlo en Google Maps o compartirlo. Si tenés corte de motor, arriba de esos botones ves si está bloqueado y lo podés cambiar; si tenés control de puertas, ahí las abrís o las cerrás.',
     },
     {
       etiqueta: 'Reportes',

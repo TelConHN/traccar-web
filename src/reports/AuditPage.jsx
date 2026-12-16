@@ -61,6 +61,7 @@ const actionTypes = [
   ['removePositions', 'Borró historial'],
   ['share', 'Compartió enlace'],
   ['unshare', 'Quitó enlace compartido'],
+  ['shareEmail', 'Envió enlace por correo'],
   ['passwordReset', 'Pidió restablecer contraseña'],
   ['passwordUpdate', 'Cambió contraseña (enlace)'],
   ['message', 'Envió mensaje'],
@@ -599,7 +600,7 @@ const AuditPage = () => {
       case 'share':
         return [
           [
-            `Enlace para ver sin cuenta${attributes.expiration ? `, vence ${attributes.expiration}` : ''}`,
+            `Enlace para ver sin cuenta${attributes.name ? ` «${attributes.name}»` : ''}${attributes.expiration ? `, vence ${attributes.expiration}` : ''}`,
             'main',
           ],
         ];
@@ -609,7 +610,18 @@ const AuditPage = () => {
             `Ya no se puede ver con el enlace${attributes.expiration ? ` (vencía ${attributes.expiration})` : ''}`,
             'main',
           ],
+          ...(attributes.automatic
+            ? [['Se cortó solo: la cuenta ya no tiene el vehículo', 'note']]
+            : []),
         ];
+      case 'shareEmail':
+        if (attributes.emails) {
+          lines.push([`Para ${attributes.emails.split(',').join(', ')}`, 'main']);
+        }
+        if (attributes.failed) {
+          lines.push([`No se pudo enviar a ${attributes.failed.split(',').join(', ')}`, 'note']);
+        }
+        return lines;
       case 'passwordReset':
         lines.push([`Para ${attributes.email || '(sin correo)'}`, 'main']);
         if (!item.userId) {

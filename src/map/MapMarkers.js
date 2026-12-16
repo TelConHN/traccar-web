@@ -7,6 +7,12 @@ import { useAttributePreference } from '../common/util/preferences';
 import { useCatchCallback } from '../reactHelper';
 import { findFonts, toMapCoordinates } from './core/mapUtil';
 import { ESCALAS_3D, TAMANO_3D } from './core/vehiculos3d';
+import { SPEED_IMAGE, SPEED_OVER_IMAGE } from './core/speedImage';
+
+// La etiqueta de velocidad sale de este zoom (barrio) en adelante: más lejos, con muchas unidades,
+// sería ruido.
+const SPEED_MIN_ZOOM = 13;
+const CLASSIC_SIZE = 48;
 
 const onMouseEnter = () => (map.getCanvas().style.cursor = 'pointer');
 const onMouseLeave = () => (map.getCanvas().style.cursor = '');
@@ -82,7 +88,38 @@ const MapMarkers = ({ markers, showTitles, cluster, direction, onClick, disabled
       : {}),
   });
 
-  const layers = [capaMarcadores(false), capaMarcadores(true)];
+  // Velocidad debajo del vehículo, solo en los que van en movimiento (MapPositionMarkers manda
+  // `speed`). Distancia en em de un texto de 12 px: media altura del ícono más el borde.
+  const speedLayer = (tresD) => ({
+    key: tresD ? 'speed-3d' : 'speed',
+    type: 'symbol',
+    minzoom: SPEED_MIN_ZOOM,
+    filter: [
+      'all',
+      ['!', ['has', 'point_count']],
+      ['has', 'speed'],
+      tresD ? ['==', ['get', 'tresD'], true] : ['!=', ['get', 'tresD'], true],
+    ],
+    layout: {
+      'icon-image': ['case', ['==', ['get', 'over'], true], SPEED_OVER_IMAGE, SPEED_IMAGE],
+      'icon-text-fit': 'width',
+      'icon-allow-overlap': true,
+      'text-field': ['get', 'speed'],
+      'text-allow-overlap': true,
+      'text-anchor': 'top',
+      'text-offset': tresD
+        ? porZoom((escala) => ['literal', [0, ((TAMANO_3D / 2) * escala + 5) / 12]])
+        : [0, ((CLASSIC_SIZE / 2) * iconScale + 5) / 12],
+      'text-font': findFonts(map),
+      'text-size': 12,
+    },
+    paint: { 'text-color': '#ffffff' },
+    ...(onClick
+      ? { on: { mouseenter: onMouseEnter, mouseleave: onMouseLeave, click: onMarkerClick } }
+      : {}),
+  });
+
+  const layers = [speedLayer(false), speedLayer(true), capaMarcadores(false), capaMarcadores(true)];
 
   if (direction) {
     layers.push({

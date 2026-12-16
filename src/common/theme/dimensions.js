@@ -7,9 +7,8 @@ export default {
   filterFormWidth: '160px',
   eventsDrawerWidth: '320px',
   bottomBarHeight: 56,
-  popupMapOffset: 300,
-  popupMaxWidth: 288,
-  popupImageHeight: 144,
-  cardContentMaxHeight: '40vh',
+  popupMapOffset: 200,
+  popupMapOffsetExpanded: 580,
+  popupMaxWidth: 340,
   qrCodeSize: 192,
 };

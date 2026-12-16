@@ -1,5 +1,14 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { IconButton, Paper, Slider, Toolbar, Typography } from '@mui/material';
+import {
+  Fab,
+  IconButton,
+  Paper,
+  Slider,
+  Toolbar,
+  Typography,
+  useMediaQuery,
+  useTheme,
+} from '@mui/material';
 import { makeStyles } from 'tss-react/mui';
 import TuneIcon from '@mui/icons-material/Tune';
 import DownloadIcon from '@mui/icons-material/Download';
@@ -7,6 +16,8 @@ import PlayArrowIcon from '@mui/icons-material/PlayArrow';
 import PauseIcon from '@mui/icons-material/Pause';
 import FastForwardIcon from '@mui/icons-material/FastForward';
 import FastRewindIcon from '@mui/icons-material/FastRewind';
+import NavigationIcon from '@mui/icons-material/Navigation';
+import ZoomOutMapIcon from '@mui/icons-material/ZoomOutMap';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
 import MapView from '../map/core/MapView';
@@ -18,6 +29,7 @@ import ReportFilter from '../reports/components/ReportFilter';
 import { useTranslation } from '../common/components/LocalizationProvider';
 import { useCatchCallback } from '../reactHelper';
 import MapCamera from '../map/MapCamera';
+import MapFollowPosition from '../map/MapFollowPosition';
 import MapGeofence from '../map/MapGeofence';
 import StatusCard from '../common/components/StatusCard';
 import MapScale from '../map/MapScale';
@@ -48,9 +60,24 @@ const useStyles = makeStyles()((theme) => ({
     top: 0,
     margin: theme.spacing(1.5),
     width: theme.dimensions.drawerWidthDesktop,
+    // El hueco al lado del botón de centrar no debe tapar el mapa.
+    pointerEvents: 'none',
+    '& > *': {
+      pointerEvents: 'auto',
+    },
     [theme.breakpoints.down('md')]: {
       width: '100%',
       margin: 0,
+    },
+  },
+  // Debajo del panel, a la izquierda: ahí no lo tapan ni la tarjeta del vehículo (abajo) ni los
+  // controles del mapa (derecha).
+  follow: {
+    alignSelf: 'flex-start',
+    margin: theme.spacing(1.5, 0, 0, 0),
+    textTransform: 'none',
+    [theme.breakpoints.down('md')]: {
+      margin: theme.spacing(0.5, 0, 0, 1),
     },
   },
   title: {
@@ -89,6 +116,9 @@ const ReplayPage = () => {
   const { classes } = useStyles();
   const navigate = useNavigate();
   const timerRef = useRef();
+  const panelRef = useRef(null);
+  const theme = useTheme();
+  const phone = useMediaQuery(theme.breakpoints.down('md'));
 
   const [searchParams] = useSearchParams();
 
@@ -103,6 +133,11 @@ const ReplayPage = () => {
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
+  // Cámara sobre el vehículo («Centrar en el vehículo»). Mover el mapa a mano la suelta.
+  const [following, setFollowing] = useState(false);
+  const [panelHeight, setPanelHeight] = useState(0);
+  // Cada vuelta a «Ver todo el recorrido» monta de nuevo MapCamera, que encuadra la ruta entera.
+  const [overview, setOverview] = useState(0);
 
   const loaded = Boolean(from && to && !loading && positions.length);
 
@@ -155,6 +190,18 @@ const ReplayPage = () => {
     [setShowCard],
   );
 
+  const onRelease = useCallback(() => setFollowing(false), []);
+
+  const toggleFollow = () => {
+    if (following) {
+      setOverview((value) => value + 1);
+    } else {
+      // En el teléfono el panel ocupa el ancho arriba: el vehículo se centra en el mapa que queda libre.
+      setPanelHeight(phone ? panelRef.current.offsetHeight : 0);
+    }
+    setFollowing(!following);
+  };
+
   const onShow = useCatchCallback(
     async ({ deviceIds, from, to }) => {
       const deviceId = deviceIds.find(() => true);
@@ -164,6 +211,7 @@ const ReplayPage = () => {
       try {
         const response = await fetchOrThrow(`api/positions?${query.toString()}`);
         setIndex(0);
+        setFollowing(false);
         // Descarta fixes en "null island" (lat 0, lon 0): un solo punto así dibuja
         // una recta desde la ruta real hasta el Golfo de Guinea y obliga a la
         // cámara a alejarse para que quepa. Se filtra aquí, una vez, para que
@@ -204,8 +252,16 @@ const ReplayPage = () => {
         )}
       </MapView>
       <MapScale />
-      <MapCamera positions={positions} />
-      <div className={classes.sidebar}>
+      <MapCamera key={overview} positions={positions} />
+      {following && index < positions.length && (
+        <MapFollowPosition
+          latitude={positions[index].latitude}
+          longitude={positions[index].longitude}
+          offsetY={(panelHeight - (showCard ? theme.dimensions.popupMapOffset : 0)) / 2}
+          onRelease={onRelease}
+        />
+      )}
+      <div className={classes.sidebar} ref={panelRef}>
         <Paper elevation={3} square>
           <Toolbar>
             <IconButton edge="start" sx={{ mr: 2 }} onClick={() => navigate(-1)}>
@@ -274,6 +330,22 @@ const ReplayPage = () => {
             <ReportFilter onShow={onShow} deviceType="single" loading={loading} />
           </div>
         </Paper>
+        {loaded && !filterOpen && (
+          <Fab
+            variant="extended"
+            size="medium"
+            color={following ? 'default' : 'primary'}
+            className={classes.follow}
+            onClick={toggleFollow}
+          >
+            {following ? (
+              <ZoomOutMapIcon fontSize="small" sx={{ mr: 1 }} />
+            ) : (
+              <NavigationIcon fontSize="small" sx={{ mr: 1 }} />
+            )}
+            {t(following ? 'replayShowRoute' : 'replayCenterVehicle')}
+          </Fab>
+        )}
       </div>
       {showCard && index < positions.length && (
         <StatusCard

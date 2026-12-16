@@ -1,7 +1,14 @@
 import { grey } from '@mui/material/colors';
 import { createTheme } from '@mui/material';
 import { loadImage, prepareIcon } from './mapUtil';
-import { TAMANO_3D, esDibujo3d, svg3d } from './vehiculos3d';
+import {
+  TAMANO_3D,
+  TAMANO_3D_COLOR,
+  esColor3d,
+  esDibujo3d,
+  svg3d,
+  svg3dColor,
+} from './vehiculos3d';
 
 import directionSvg from '../../resources/images/direction.svg';
 import backgroundSvg from '../../resources/images/background.svg';
@@ -137,8 +144,12 @@ const cargar = (url) => {
   return fuentes[url];
 };
 
+const armarSvg = async (svg) =>
+  prepareIcon(await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`));
+
 // Nombres que se piden: 'background', 'direction', '<categoría>-<color>' (clásico),
-// '<dibujo>-3d-<color>' (vehiculos3d.js) y '<evento>' (informes).
+// '<dibujo>-3d-<color>' (vehiculos3d.js), '<dibujo>-3d-<estado>-<color elegido>' ('sin' = sin halo)
+// y '<evento>' (informes).
 const receta = (nombre) => {
   if (nombre === 'background')
     return { tamano: TAMANO_FONDO, armar: async () => prepareIcon(await cargar(backgroundSvg)) };
@@ -156,12 +167,14 @@ const receta = (nombre) => {
   if (partes.length === 3 && partes[1] === '3d' && esDibujo3d(partes[0])) {
     return {
       tamano: TAMANO_3D,
-      armar: async () => {
-        const svg = svg3d(partes[0], colorDe(partes[2]));
-        return prepareIcon(
-          await loadImage(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`),
-        );
-      },
+      armar: () => armarSvg(svg3d(partes[0], colorDe(partes[2]))),
+    };
+  }
+  if (partes.length === 4 && partes[1] === '3d' && esDibujo3d(partes[0]) && esColor3d(partes[3])) {
+    const estado = partes[2] === 'sin' ? null : partes[2];
+    return {
+      tamano: TAMANO_3D_COLOR,
+      armar: () => armarSvg(svg3dColor(partes[0], partes[3], estado)),
     };
   }
   return null;

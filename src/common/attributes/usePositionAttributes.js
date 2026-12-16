@@ -325,6 +325,11 @@ export default (t) =>
         name: t('positionThrottle'),
         type: 'number',
       },
+      stoppedTime: {
+        name: t('positionStoppedTime'),
+        type: 'number',
+        dataType: 'hours',
+      },
       motion: {
         name: t('positionMotion'),
         type: 'boolean',

@@ -36,6 +36,8 @@ export default defineConfig(() => ({
         navigateFallbackDenylist: [/\/api(\/|$)/, /^\/seguir\//],
         maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,woff,woff2,mp3}'],
+        // 2 MB que solo usa quien descarga un PDF: no se le baja a todos con cada actualización.
+        globIgnores: ['**/react-pdf*.js'],
       },
       manifest: {
         short_name: '${title}',

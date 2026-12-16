@@ -1,37 +1,39 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate, Link as RouterLink } from 'react-router-dom';
 import { Rnd } from 'react-rnd';
-import {
-  Card,
-  CardContent,
-  Typography,
-  CardActions,
-  IconButton,
-  Table,
-  TableBody,
-  TableRow,
-  TableCell,
-  Menu,
-  MenuItem,
-  CardMedia,
-  TableFooter,
-  Link,
-  Tooltip,
-} from '@mui/material';
+import dayjs from 'dayjs';
+import { ButtonBase, IconButton, Link, Menu, MenuItem, Paper, Typography } from '@mui/material';
 import { makeStyles } from 'tss-react/mui';
 import CloseIcon from '@mui/icons-material/Close';
 import RouteIcon from '@mui/icons-material/Route';
 import SendIcon from '@mui/icons-material/Send';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
-import PendingIcon from '@mui/icons-material/Pending';
+import MoreHorizIcon from '@mui/icons-material/MoreHoriz';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import SpeedIcon from '@mui/icons-material/Speed';
+import PlaceIcon from '@mui/icons-material/Place';
+import AccessTimeIcon from '@mui/icons-material/AccessTime';
+import LocalGasStationIcon from '@mui/icons-material/LocalGasStation';
+import KeyIcon from '@mui/icons-material/Key';
+import BoltIcon from '@mui/icons-material/Bolt';
+import BatteryStdIcon from '@mui/icons-material/BatteryStd';
+import PersonIcon from '@mui/icons-material/Person';
+import TimerIcon from '@mui/icons-material/Timer';
+import ThermostatIcon from '@mui/icons-material/Thermostat';
+import LockIcon from '@mui/icons-material/Lock';
+import NotificationsIcon from '@mui/icons-material/Notifications';
+import SensorsIcon from '@mui/icons-material/Sensors';
 
 import { useTranslation } from './LocalizationProvider';
 import RemoveDialog from './RemoveDialog';
 import PositionValue from './PositionValue';
 import AttributeName from './AttributeName';
 import CargaResumen from './CargaResumen';
+import QuickControls from './QuickControls';
+import StoppedTime from './StoppedTime';
 import {
   useAdministrator,
   useDeviceReadonly,
@@ -44,52 +46,238 @@ import { withDeviceLabels } from '../util/deviceKind';
 import { devicesActions } from '../../store';
 import { useCatch, useCatchCallback } from '../../reactHelper';
 import { useAttributePreference } from '../util/preferences';
+import usePersistedState from '../util/usePersistedState';
+import movingSpeed from '../util/movingSpeed';
+import speedLimit from '../util/speedLimit';
+import { speedUnitString, volumeFromLiters, volumeUnitString } from '../util/converter';
+import { formatStatus, formatTime } from '../util/formatter';
+import { dibujo3d, esColor3d, gira3d, svg3dColor } from '../../map/core/vehiculos3d';
 import fetchOrThrow from '../util/fetchOrThrow';
+
+// Ícono de cada dato del detalle; los que no están aquí llevan uno genérico.
+const ICONS = {
+  fixTime: AccessTimeIcon,
+  deviceTime: AccessTimeIcon,
+  serverTime: AccessTimeIcon,
+  speed: SpeedIcon,
+  obdSpeed: SpeedIcon,
+  distance: RouteIcon,
+  totalDistance: RouteIcon,
+  odometer: RouteIcon,
+  obdOdometer: RouteIcon,
+  fuel: LocalGasStationIcon,
+  fuelLevel: LocalGasStationIcon,
+  fuelUsed: LocalGasStationIcon,
+  fuelConsumption: LocalGasStationIcon,
+  ignition: KeyIcon,
+  power: BoltIcon,
+  battery: BatteryStdIcon,
+  batteryLevel: BatteryStdIcon,
+  io113: BatteryStdIcon,
+  driverUniqueId: PersonIcon,
+  hours: TimerIcon,
+  temp1: ThermostatIcon,
+  temp2: ThermostatIcon,
+  temp3: ThermostatIcon,
+  temp4: ThermostatIcon,
+  geofenceIds: PlaceIcon,
+  blocked: LockIcon,
+};
+
+// Franja de arriba: verde en línea, rojo sin conexión. Gris si no se sabe o si la posición es de un
+// momento pasado (recorrido, evento), donde el estado de ahora no dice nada.
+const STATUS_COLORS = { online: '#1b7a36', offline: '#b3261e' };
+const NEUTRAL_COLOR = '#4a5660';
+
+// Menos que esto entre tocar y soltar la franja es un toque, no un arrastre.
+const TAP_DISTANCE = 5;
 
 const useStyles = makeStyles()((theme, { desktopPadding }) => ({
   card: {
     pointerEvents: 'auto',
     width: theme.dimensions.popupMaxWidth,
+    maxWidth: `calc(100vw - ${theme.spacing(2.5)})`,
+    borderRadius: 20,
   },
-  header: {
+  strip: {
+    position: 'relative',
+    display: 'block',
+    width: '100%',
+    minHeight: 84,
+    padding: theme.spacing(1.5, 17, 1.5, 2),
+    borderRadius: '20px 20px 0 0',
+    color: theme.palette.common.white,
+    textAlign: 'start',
+    '&.Mui-focusVisible': {
+      outline: `3px solid ${theme.palette.common.white}`,
+      outlineOffset: -6,
+    },
+  },
+  vehicle: {
+    position: 'absolute',
+    right: 32,
+    top: -14,
+    width: 108,
+    height: 108,
+    pointerEvents: 'none',
+    filter: 'drop-shadow(0 5px 5px rgba(0, 0, 0, 0.4))',
+  },
+  photo: {
+    position: 'absolute',
+    right: 0,
+    top: 0,
+    width: '50%',
+    height: '100%',
+    objectFit: 'cover',
+    borderTopRightRadius: 20,
+    // Se funde con la franja del estado.
+    maskImage: 'linear-gradient(to right, transparent, black 35%)',
+    pointerEvents: 'none',
+  },
+  stripPhoto: {
+    minHeight: 112,
+    paddingRight: '46%',
+  },
+  chevronPhoto: {
+    borderRadius: '50%',
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+  },
+  chevron: {
+    position: 'absolute',
+    right: 6,
+    top: '50%',
+    transform: 'translateY(-50%)',
+  },
+  headline: {
     display: 'flex',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    padding: theme.spacing(1, 1, 0, 2),
-    color: theme.palette.text.secondary,
+    gap: theme.spacing(0.75),
+    fontSize: 24,
+    fontWeight: 700,
+    lineHeight: 1.1,
   },
-  media: {
-    height: theme.dimensions.popupImageHeight,
-    '& > div': {
-      color: theme.palette.common.white,
-      mixBlendMode: 'difference',
+  speed: {
+    fontSize: 34,
+    letterSpacing: '-0.02em',
+  },
+  unit: {
+    fontSize: 15,
+    fontWeight: 500,
+  },
+  stopped: {
+    fontSize: 17,
+    fontWeight: 500,
+    lineHeight: 1.3,
+  },
+  chips: {
+    // Pasa por encima del borde del dibujo o la foto, para ir en una sola línea.
+    position: 'relative',
+    marginRight: theme.spacing(-9),
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: theme.spacing(0.5),
+    marginTop: theme.spacing(0.75),
+  },
+  chip: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: 4,
+    padding: '2px 8px 2px 6px',
+    borderRadius: 99,
+    fontSize: 13,
+    fontWeight: 500,
+    lineHeight: 1.3,
+    backgroundColor: 'rgba(0, 0, 0, 0.45)',
+    '& svg': {
+      fontSize: 15,
     },
   },
-  content: {
-    paddingTop: theme.spacing(1),
-    paddingBottom: theme.spacing(1),
-    maxHeight: theme.dimensions.cardContentMaxHeight,
+  chipOver: {
+    color: '#b3261e',
+    backgroundColor: theme.palette.common.white,
+  },
+  name: {
+    marginTop: theme.spacing(0.5),
+    fontWeight: 500,
+    lineHeight: 1.25,
+    overflowWrap: 'anywhere',
+  },
+  // En pantallas bajas (teléfono acostado) se desliza todo lo que va bajo la franja.
+  body: {
+    maxHeight: 'max(96px, calc(100dvh - 375px))',
     overflow: 'auto',
+    borderRadius: '0 0 20px 20px',
   },
-  icon: {
-    width: '25px',
-    height: '25px',
-    filter: 'brightness(0) invert(1)',
+  location: {
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: theme.spacing(1),
+    padding: theme.spacing(1, 0.5, 1, 1.75),
   },
-  table: {
-    '& .MuiTableCell-sizeSmall': {
-      paddingLeft: 0,
-      paddingRight: 0,
-    },
-    '& .MuiTableCell-sizeSmall:first-of-type': {
-      paddingRight: theme.spacing(1),
-    },
+  locationText: {
+    flexGrow: 1,
+    minWidth: 0,
+    paddingTop: theme.spacing(0.25),
+    overflowWrap: 'anywhere',
   },
-  cell: {
-    borderBottom: 'none',
+  close: {
+    width: 44,
+    height: 44,
+    flexShrink: 0,
+  },
+  details: {
+    // En teléfonos bajos cede alto para que el vehículo siga a la vista arriba de la tarjeta.
+    maxHeight: 'clamp(110px, calc(100dvh - 590px), 240px)',
+    overflow: 'auto',
+    padding: theme.spacing(1.5, 2),
+    borderTop: `1px solid ${theme.palette.divider}`,
+  },
+  grid: {
+    display: 'grid',
+    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+    gap: theme.spacing(1.5),
+  },
+  item: {
+    display: 'flex',
+    gap: theme.spacing(1),
+    minWidth: 0,
+  },
+  itemText: {
+    minWidth: 0,
+    overflowWrap: 'anywhere',
+  },
+  itemName: {
+    display: 'block',
+    lineHeight: 1.25,
+    fontSize: 13,
   },
   actions: {
-    justifyContent: 'space-between',
+    display: 'flex',
+    padding: theme.spacing(0.5),
+    borderTop: `1px solid ${theme.palette.divider}`,
+  },
+  action: {
+    flex: '1 1 0',
+    minWidth: 0,
+    minHeight: 56,
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: theme.spacing(0.25),
+    borderRadius: 12,
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 13,
+    color: theme.palette.primary.main,
+    '&.Mui-focusVisible': {
+      backgroundColor: theme.palette.action.focus,
+    },
+    '&:hover': {
+      backgroundColor: theme.palette.action.hover,
+    },
+    '&.Mui-disabled': {
+      color: theme.palette.text.disabled,
+    },
   },
   root: {
     pointerEvents: 'none',
@@ -108,24 +296,45 @@ const useStyles = makeStyles()((theme, { desktopPadding }) => ({
   },
 }));
 
-const StatusRow = ({ name, content }) => {
+const StatusItem = ({ attribute, name, content }) => {
   const { classes } = useStyles({ desktopPadding: 0 });
+  const Icon = ICONS[attribute] ?? SensorsIcon;
 
   return (
-    <TableRow>
-      <TableCell className={classes.cell}>
-        <Typography variant="body2">{name}</Typography>
-      </TableCell>
-      <TableCell className={classes.cell}>
-        <Typography variant="body2" color="textSecondary">
+    <div className={classes.item}>
+      <Icon fontSize="small" color="action" aria-hidden />
+      <div className={classes.itemText}>
+        <Typography component="span" color="textSecondary" className={classes.itemName}>
+          {name}
+        </Typography>
+        <Typography component="div" variant="body2" fontWeight={500}>
           {content}
         </Typography>
-      </TableCell>
-    </TableRow>
+      </div>
+    </div>
   );
 };
 
-const StatusCard = ({ deviceId, position, onClose, disableActions, desktopPadding = 0 }) => {
+const CardAction = ({ icon, label, ...props }) => {
+  const { classes } = useStyles({ desktopPadding: 0 });
+  return (
+    <ButtonBase className={classes.action} {...props}>
+      {icon}
+      {label}
+    </ButtonBase>
+  );
+};
+
+// `disableActions`: la posición es de un momento pasado (recorrido, evento, informe).
+// `forceExpanded`: la introducción guiada explica el detalle, así que lo necesita a la vista.
+const StatusCard = ({
+  deviceId,
+  position,
+  onClose,
+  disableActions,
+  forceExpanded,
+  desktopPadding = 0,
+}) => {
   const { classes, cx } = useStyles({ desktopPadding });
   const navigate = useNavigate();
   const dispatch = useDispatch();
@@ -170,7 +379,70 @@ const StatusCard = ({ deviceId, position, onClose, disableActions, desktopPaddin
   const navigationAppLink = useAttributePreference('navigationAppLink');
   const navigationAppTitle = useAttributePreference('navigationAppTitle');
 
+  const speedUnit = useAttributePreference('speedUnit');
+  const volumeUnit = useAttributePreference('volumeUnit');
+
   const [anchorEl, setAnchorEl] = useState(null);
+
+  // En el mapa se recuerda cómo la dejó la persona; sobre una posición pasada empieza cerrada.
+  // MapSelectedDevice lee la misma clave para acomodar el mapa.
+  const [savedExpanded, setSavedExpanded] = usePersistedState('statusCardExpanded', false);
+  const [pastExpanded, setPastExpanded] = useState(false);
+  const expanded = forceExpanded || (disableActions ? pastExpanded : savedExpanded);
+  const toggle = () => (disableActions ? setPastExpanded : setSavedExpanded)(!expanded);
+
+  // La franja también sirve para arrastrar la tarjeta, y al arrastrar el navegador no manda «click»
+  // en el teléfono: el toque se reconoce al soltar sin haberla movido.
+  const dragStartRef = useRef(null);
+  const onDragStart = (_, { x, y }) => {
+    dragStartRef.current = { x, y };
+  };
+  const onDragStop = (_, { x, y }) => {
+    const start = dragStartRef.current;
+    dragStartRef.current = null;
+    if (start && Math.hypot(x - start.x, y - start.y) < TAP_DISTANCE) toggle();
+  };
+
+  const category = device?.category;
+  const iconColor = device?.attributes?.icono3dColor;
+  const vehicleImage = useMemo(() => {
+    // Sin color elegido va en blanco: el color del estado ya lo dice la franja.
+    const svg = svg3dColor(dibujo3d(category), esColor3d(iconColor) ? iconColor : 'blanco', null);
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }, [category, iconColor]);
+
+  const connected = disableActions || device?.status === 'online';
+  // Equipo fijo (generador…): «estacionado» no le dice nada.
+  const stopped = connected && !fixedEquipment && position?.attributes.stoppedTime !== undefined;
+  const speed = connected ? movingSpeed(position, device, speedUnit) : null;
+  const headline = () => {
+    if (!connected || !position) return formatStatus(device.status, t);
+    const ignition = position.attributes.ignition;
+    if (fixedEquipment) {
+      if (ignition === undefined)
+        return disableActions ? t('cardStopped') : formatStatus(device.status, t);
+      return t(ignition ? 'cardOn' : 'cardOff');
+    }
+    return t(ignition === false ? 'cardParked' : 'cardStopped');
+  };
+
+  // Límite de velocidad, solo en marcha y sobre lo que pasa ahora. Con limitador instalado el equipo no
+  // deja pasar; sin él, solo se avisa.
+  const limit = speed && !disableActions ? speedLimit(device, speedUnit) : null;
+
+  // Combustible en pequeño, si la cuenta lo tiene entre sus datos: litros o, si no, el porcentaje.
+  const fuelKey = ['fuel', 'fuelLevel'].find(
+    (key) =>
+      positionItems.split(',').includes(key) && typeof position?.attributes[key] === 'number',
+  );
+  const fuelValue = fuelKey && position.attributes[fuelKey];
+  const fuel =
+    fuelKey === 'fuel'
+      ? `${Math.round(volumeFromLiters(fuelValue, volumeUnit))} ${volumeUnitString(volumeUnit, t)}`
+      : `${Math.round(fuelValue)} %`;
+
+  // Lo que ya va en la tarjeta cerrada no se repite en el detalle.
+  const shownAbove = ['address', ...(speed ? ['speed'] : []), ...(fuelKey ? [fuelKey] : [])];
 
   const [removing, setRemoving] = useState(false);
   // Bloquear el arranque del vehículo: comando al GPS en un carro real, y en una demo simulada
@@ -211,26 +483,119 @@ const StatusCard = ({ deviceId, position, onClose, disableActions, desktopPaddin
             default={{ x: 0, y: 0, width: 'auto', height: 'auto' }}
             enableResizing={false}
             dragHandleClassName="draggable-header"
+            onDragStart={onDragStart}
+            onDragStop={onDragStop}
             style={{ position: 'relative' }}
           >
-            <Card elevation={3} className={classes.card} data-tour="tarjeta">
-              <CardMedia
-                className={cx('draggable-header', deviceImage && classes.media)}
-                image={deviceImage && `api/media/${device.uniqueId}/${deviceImage}`}
+            <Paper elevation={6} className={classes.card} data-tour="tarjeta">
+              <ButtonBase
+                component="div"
+                role="button"
+                disableRipple
+                className={cx('draggable-header', classes.strip, deviceImage && classes.stripPhoto)}
+                style={{
+                  backgroundColor:
+                    (!disableActions && STATUS_COLORS[device.status]) || NEUTRAL_COLOR,
+                }}
+                aria-expanded={Boolean(expanded)}
+                aria-label={`${device.name}. ${t('cardDetails')}`}
+                // Con el ratón y el dedo ya lo resuelve onDragStop; aquí llega el teclado.
+                onClick={(event) => event.detail === 0 && toggle()}
               >
-                <div className={classes.header}>
-                  <Typography variant="body2" color="inherit">
-                    {device.name}
-                  </Typography>
-                  <IconButton size="small" color="inherit" onClick={onClose} onTouchStart={onClose}>
+                {deviceImage ? (
+                  <img
+                    className={classes.photo}
+                    src={`api/media/${device.uniqueId}/${deviceImage}`}
+                    alt=""
+                  />
+                ) : (
+                  <img
+                    className={classes.vehicle}
+                    style={gira3d(dibujo3d(category)) ? { transform: 'rotate(90deg)' } : undefined}
+                    src={vehicleImage}
+                    alt=""
+                  />
+                )}
+                <div className={classes.headline}>
+                  {speed ? (
+                    <>
+                      <SpeedIcon />
+                      <span className={classes.speed}>{speed}</span>
+                      <span className={classes.unit}>{speedUnitString(speedUnit, t)}</span>
+                    </>
+                  ) : (
+                    headline()
+                  )}
+                </div>
+                {!speed && stopped && (
+                  <div className={classes.stopped}>
+                    <StoppedTime position={position} live={!disableActions} />
+                  </div>
+                )}
+                <Typography variant="body2" className={classes.name}>
+                  {device.name}
+                </Typography>
+                {(limit || fuelKey) && (
+                  <div className={classes.chips}>
+                    {limit && (
+                      <span className={cx(classes.chip, speed > limit.value && classes.chipOver)}>
+                        {limit.limiter ? <SpeedIcon /> : <NotificationsIcon />}
+                        {`${t(limit.limiter ? 'cardLimited' : 'cardAlertAt')} ${limit.value} ${speedUnitString(speedUnit, t)}`}
+                      </span>
+                    )}
+                    {fuelKey && (
+                      <span className={classes.chip}>
+                        <LocalGasStationIcon />
+                        {fuel}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {expanded ? (
+                  <ExpandMoreIcon
+                    className={cx(classes.chevron, deviceImage && classes.chevronPhoto)}
+                  />
+                ) : (
+                  <ExpandLessIcon
+                    className={cx(classes.chevron, deviceImage && classes.chevronPhoto)}
+                  />
+                )}
+              </ButtonBase>
+              <div className={classes.body}>
+                <div className={classes.location}>
+                  <PlaceIcon fontSize="small" color="action" aria-hidden sx={{ mt: 0.25 }} />
+                  <div className={classes.locationText}>
+                    {position ? (
+                      <>
+                        {/* Pedir la dirección al mapa («Mostrar dirección») es solo de administración. */}
+                        {(administrator || position.address) && (
+                          <Typography variant="body2">
+                            <PositionValue position={position} property="address" />
+                          </Typography>
+                        )}
+                        <Typography variant="body2" color="textSecondary" fontSize={13}>
+                          {disableActions
+                            ? formatTime(position.fixTime, 'seconds')
+                            : `${t('cardLocationFrom')} ${dayjs(position.fixTime).fromNow()}`}
+                        </Typography>
+                      </>
+                    ) : (
+                      <Typography variant="body2" color="textSecondary">
+                        {t('sharedNoData')}
+                      </Typography>
+                    )}
+                  </div>
+                  <IconButton
+                    className={classes.close}
+                    onClick={onClose}
+                    aria-label={t('sharedHide')}
+                  >
                     <CloseIcon fontSize="small" />
                   </IconButton>
                 </div>
-              </CardMedia>
-              {position && (
-                <CardContent className={classes.content}>
-                  <Table size="small" className={classes.table}>
-                    <TableBody>
+                {expanded && position && (
+                  <div className={classes.details}>
+                    <div className={classes.grid}>
                       {[
                         ...positionItems.split(','),
                         // El conductor identificado por tarjeta se muestra siempre que lo haya,
@@ -253,9 +618,11 @@ const StatusCard = ({ deviceId, position, onClose, disableActions, desktopPaddin
                             position.attributes.hasOwnProperty(key) ||
                             (key === 'hours' && showEngineHours),
                         )
+                        .filter((key) => !shownAbove.includes(key))
                         .map((key) => (
-                          <StatusRow
+                          <StatusItem
                             key={key}
+                            attribute={key}
                             name={
                               <AttributeName attribute={positionAttributes[key]} fallback={key} />
                             }
@@ -275,79 +642,66 @@ const StatusCard = ({ deviceId, position, onClose, disableActions, desktopPaddin
                             }
                           />
                         ))}
-                    </TableBody>
+                    </div>
                     {canShowDetails && (
-                      <TableFooter>
-                        <TableRow>
-                          <TableCell colSpan={2} className={classes.cell}>
-                            <Typography variant="body2">
-                              <Link component={RouterLink} to={`/position/${position.id}`}>
-                                {t('sharedShowDetails')}
-                              </Link>
-                            </Typography>
-                          </TableCell>
-                        </TableRow>
-                      </TableFooter>
+                      <Typography variant="body2" sx={{ mt: 1.5 }}>
+                        <Link component={RouterLink} to={`/position/${position.id}`}>
+                          {t('sharedShowDetails')}
+                        </Link>
+                      </Typography>
                     )}
-                  </Table>
-                  <CargaResumen deviceId={deviceId} />
-                </CardContent>
-              )}
-              <CardActions className={classes.actions} disableSpacing data-tour="acciones-tarjeta">
-                <Tooltip title={t('sharedExtra')}>
-                  <IconButton
-                    color="secondary"
-                    onClick={(e) => setAnchorEl(e.currentTarget)}
-                    disabled={!position}
-                  >
-                    <PendingIcon />
-                  </IconButton>
-                </Tooltip>
-                {replayAllowed && !replayDenied && (
-                  <Tooltip title={t('reportReplay')}>
-                    <IconButton
-                      onClick={() => navigate(`/replay?deviceId=${deviceId}`)}
-                      disabled={disableActions || !position}
-                    >
-                      <RouteIcon />
-                    </IconButton>
-                  </Tooltip>
+                    <CargaResumen deviceId={deviceId} />
+                  </div>
                 )}
-                {!commandsDenied && (
-                  <Tooltip title={t('commandTitle')}>
-                    <IconButton
-                      onClick={() => navigate(`/settings/device/${deviceId}/command`)}
-                      disabled={disableActions}
-                    >
-                      <SendIcon />
-                    </IconButton>
-                  </Tooltip>
+                {expanded && !disableActions && !commandsDenied && (
+                  <QuickControls key={deviceId} device={device} position={position} />
                 )}
-                {/* Editar y borrar el vehículo es de TelConHN: el cliente no los ve, ni apagados.
-                    Un botón que nunca se puede usar solo enseña a no mirar la barra. */}
-                {!deviceReadonly && (
-                  <>
-                    <Tooltip title={t('sharedEdit')}>
-                      <IconButton
-                        onClick={() => navigate(`/settings/device/${deviceId}`)}
+                {expanded && (
+                  <div className={classes.actions} data-tour="acciones-tarjeta">
+                    {replayAllowed && !replayDenied && (
+                      <CardAction
+                        icon={<RouteIcon />}
+                        label={t('cardReplay')}
+                        onClick={() => navigate(`/replay?deviceId=${deviceId}`)}
+                        disabled={disableActions || !position}
+                      />
+                    )}
+                    {!commandsDenied && (
+                      <CardAction
+                        icon={<SendIcon />}
+                        label={t('cardCommands')}
+                        onClick={() => navigate(`/settings/device/${deviceId}/command`)}
                         disabled={disableActions}
-                      >
-                        <EditIcon />
-                      </IconButton>
-                    </Tooltip>
-                    <Tooltip title={t('sharedRemove')}>
-                      <IconButton
-                        color="error"
-                        onClick={() => setRemoving(true)}
-                        disabled={disableActions}
-                      >
-                        <DeleteIcon />
-                      </IconButton>
-                    </Tooltip>
-                  </>
+                      />
+                    )}
+                    {/* Editar y borrar el vehículo es de TelConHN: el cliente no los ve, ni apagados.
+                        Un botón que nunca se puede usar solo enseña a no mirar la barra. */}
+                    {!deviceReadonly && (
+                      <>
+                        <CardAction
+                          icon={<EditIcon />}
+                          label={t('sharedEdit')}
+                          onClick={() => navigate(`/settings/device/${deviceId}`)}
+                          disabled={disableActions}
+                        />
+                        <CardAction
+                          icon={<DeleteIcon color={disableActions ? 'disabled' : 'error'} />}
+                          label={t('sharedRemove')}
+                          onClick={() => setRemoving(true)}
+                          disabled={disableActions}
+                        />
+                      </>
+                    )}
+                    <CardAction
+                      icon={<MoreHorizIcon />}
+                      label={t('cardMore')}
+                      onClick={(e) => setAnchorEl(e.currentTarget)}
+                      disabled={!position}
+                    />
+                  </div>
                 )}
-              </CardActions>
-            </Card>
+              </div>
+            </Paper>
           </Rnd>
         )}
       </div>

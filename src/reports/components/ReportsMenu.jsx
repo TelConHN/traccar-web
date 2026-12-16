@@ -12,6 +12,7 @@ import BarChartIcon from '@mui/icons-material/BarChart';
 import RouteIcon from '@mui/icons-material/Route';
 import EventRepeatIcon from '@mui/icons-material/EventRepeat';
 import NotesIcon from '@mui/icons-material/Notes';
+import ShareLocationIcon from '@mui/icons-material/ShareLocation';
 import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
 import { useSelector } from 'react-redux';
 import { useLocation } from 'react-router-dom';
@@ -32,6 +33,11 @@ const ReportsMenu = () => {
   const readonly = useRestriction('readonly');
   // Cada render arma la lista de nuevo: el selector devuelve el usuario, no un arreglo nuevo.
   const allowedReports = allowedReportKeys(useSelector((state) => state.session.user));
+
+  // No pasa por los informes que habilita la administración: son los enlaces que la propia cuenta creó.
+  const canShare = useSelector(
+    ({ session }) => !session.server.attributes.disableShare && !session.user.temporary,
+  );
 
   const canSee = (key) => admin || allowedReports.includes(key);
   // «Sin recorrido» en la cuenta (panel de administración): la repetición no se ofrece.
@@ -139,6 +145,14 @@ const ReportsMenu = () => {
       </List>
       <Divider />
       <List>
+        {canShare && (
+          <MenuItem
+            title="Enlaces compartidos"
+            link="/reports/shares"
+            icon={<ShareLocationIcon />}
+            selected={location.pathname === '/reports/shares'}
+          />
+        )}
         {canSee('logs') && (
           <MenuItem
             title={t('sharedLogs')}
