@@ -666,7 +666,8 @@ const StatusCard = ({
                         disabled={disableActions || !position}
                       />
                     )}
-                    {!commandsDenied && (
+                    {/* La lista completa de comandos es de TelConHN; el cliente usa motor y puertas de arriba. */}
+                    {administrator && !commandsDenied && (
                       <CardAction
                         icon={<SendIcon />}
                         label={t('cardCommands')}

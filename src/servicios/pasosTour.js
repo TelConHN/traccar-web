@@ -263,7 +263,7 @@ export function pasosMapa({
       alMostrar: () => mostrarTarjeta(),
       objetivo: 'acciones-tarjeta',
       texto:
-        'En la tarjeta: «Recorrido» para ver por dónde anduvo, «Comandos» para mandarle una orden al equipo (por ejemplo, bloquear el motor si tenés ese servicio) y «Más» para abrirlo en Google Maps o compartirlo. Si tenés corte de motor, arriba de esos botones ves si está bloqueado y lo podés cambiar; si tenés control de puertas, ahí las abrís o las cerrás.',
+        'En la tarjeta: «Recorrido» para ver por dónde anduvo y «Más» para abrirlo en Google Maps o compartirlo. Si tenés corte de motor, arriba de esos botones ves si está bloqueado y lo podés cambiar; si tenés control de puertas, ahí las abrís o las cerrás.',
     },
     {
       etiqueta: 'Reportes',
