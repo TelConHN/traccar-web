@@ -1059,6 +1059,7 @@ const RutasPage = () => {
                           }}
                         >
                           Horario: {horarioDeUsuario(c)} · Hoy: {hoyDeUsuario(c)}
+                          {c.tarjeta && ` · Tarjeta ${c.tarjeta}`}
                         </Typography>
                       )}
                       <Typography
@@ -1128,7 +1129,17 @@ const RutasPage = () => {
                             </Typography>
                           )}
                         </TableCell>
-                        <TableCell>{c.correo}</TableCell>
+                        <TableCell>
+                          {c.correo}
+                          {c.tarjeta && (
+                            <Typography
+                              variant="caption"
+                              sx={{ display: 'block', color: 'text.secondary' }}
+                            >
+                              Tarjeta {c.tarjeta}
+                            </Typography>
+                          )}
+                        </TableCell>
                         <TableCell>{rolDeUsuario(c)}</TableCell>
                         <TableCell>
                           <Typography

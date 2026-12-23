@@ -272,13 +272,16 @@ const Conductores = ({ perfil, conductorId }) => {
                     </Stack>
                   }
                   secondary={
-                    suyos.length === 0
-                      ? c.rol !== 'encargado' && 'No tiene bus asignado'
-                      : suyos.map((t) => (
-                          <div key={t.id}>
-                            {t.vehiculo} · {t.horaInicio}–{t.horaFin} · {t.variante.linea.nombre}
-                          </div>
-                        ))
+                    <>
+                      {suyos.length === 0
+                        ? c.rol !== 'encargado' && 'No tiene bus asignado'
+                        : suyos.map((t) => (
+                            <div key={t.id}>
+                              {t.vehiculo} · {t.horaInicio}–{t.horaFin} · {t.variante.linea.nombre}
+                            </div>
+                          ))}
+                      {c.tarjeta && <div>Tarjeta {c.tarjeta}</div>}
+                    </>
                   }
                   slotProps={{ primary: { component: 'div' }, secondary: { component: 'div' } }}
                 />

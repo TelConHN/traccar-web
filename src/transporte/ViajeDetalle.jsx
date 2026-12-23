@@ -20,6 +20,7 @@ import { LineaParadas, Tira, estadoParada, MARGEN_MAPA } from '../rutas/visual';
 import { ROJO_MAPA } from '../servicios/colores';
 import Espera from '../servicios/Espera';
 import { conTeclado } from '../servicios/teclado';
+import { LineaTarjeta } from '../servicios/panel';
 
 const useStyles = makeStyles()((theme) => ({
   contenedor: {
@@ -213,6 +214,13 @@ const ViajeDetalle = ({ viajeId, puedeEditar }) => {
                     viaje.conductor
                   )}
                 </Typography>
+              )}
+              {puedeEditar && (
+                <LineaTarjeta
+                  tarjeta={viaje.tarjeta}
+                  quien={viaje.conductor}
+                  asignado={viaje.asignado}
+                />
               )}
               <Chip
                 size="small"

@@ -29,6 +29,7 @@ const VACIO = {
   rol: 'conductor',
   entra: '07:00',
   sale: '17:00',
+  tarjeta: '',
 };
 
 const NuevoUsuarioDialog = ({ open, onClose, onCreado, usuario }) => {
@@ -48,6 +49,7 @@ const NuevoUsuarioDialog = ({ open, onClose, onCreado, usuario }) => {
               rol: usuario.rol ?? 'conductor',
               entra: usuario.entra ?? '',
               sale: usuario.sale ?? '',
+              tarjeta: usuario.tarjeta ?? '',
             }
           : VACIO,
       );
@@ -72,6 +74,7 @@ const NuevoUsuarioDialog = ({ open, onClose, onCreado, usuario }) => {
             rol: form.rol,
             entra: form.rol === 'conductor' ? form.entra : '',
             sale: form.rol === 'conductor' ? form.sale : '',
+            tarjeta: form.tarjeta.trim(),
             // Solo viaja si se escribió una nueva: el servidor la ignora si no viene.
             ...(form.password ? { password: form.password } : {}),
           })
@@ -83,6 +86,7 @@ const NuevoUsuarioDialog = ({ open, onClose, onCreado, usuario }) => {
             // Al encargado no se le pregunta: no maneja, así que un horario suyo no cambiaría
             // ninguna advertencia del planificador.
             ...(form.rol === 'conductor' ? { entra: form.entra, sale: form.sale } : {}),
+            ...(form.tarjeta.trim() ? { tarjeta: form.tarjeta.trim() } : {}),
           });
       const rol = form.rol;
       setForm(VACIO);
@@ -183,6 +187,18 @@ const NuevoUsuarioDialog = ({ open, onClose, onCreado, usuario }) => {
               vacío si no querés que el sistema lo controle.
             </Typography>
           )}
+          {/* La tarjeta manda sobre lo asignado: si la pasa otra persona, el viaje queda a su
+              nombre y llega un aviso. Sin tarjeta vale lo asignado. */}
+          <TextField
+            label="Número de tarjeta (opcional)"
+            size="small"
+            value={form.tarjeta}
+            onChange={(e) =>
+              setForm({ ...form, tarjeta: e.target.value.replace(/[^0-9A-Za-z ]/g, '') })
+            }
+            slotProps={{ htmlInput: { maxLength: 32, autoCapitalize: 'characters' } }}
+            helperText="El impreso en la tarjeta o el que muestra el lector. Si no tiene tarjeta, dejalo vacío: vale lo que se le asigne."
+          />
           <TextField
             label="Contraseña"
             size="small"

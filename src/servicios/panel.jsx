@@ -409,3 +409,31 @@ export const siluetaDe = (coordenadas) => {
     Math.round(((y - y0) / lado) * 100),
   ]);
 };
+
+/// Lo que dice la tarjeta del conductor (RFID) de un viaje o una ruta, en una línea. Manda la
+/// tarjeta: si la pasó otra persona, maneja ella.
+///   tarjeta: { estado: 'confirmada' | 'otro' | 'desconocida', codigo, en } · quien: quién la pasó
+///   asignado: a quién se le había asignado
+export const LineaTarjeta = ({ tarjeta, quien, asignado }) => {
+  if (!tarjeta) return null;
+  const a = new Date(tarjeta.en).toLocaleTimeString('es-HN', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const texto = {
+    confirmada: `Pasó su tarjeta a las ${a}`,
+    otro: `Maneja ${quien ?? 'otra persona'}: pasó su tarjeta a las ${a}${asignado ? `. Estaba asignado ${asignado}` : ''}`,
+    desconocida: `Se pasó una tarjeta sin registrar (${tarjeta.codigo}) a las ${a}. Escribila en la ficha de su conductor.`,
+  }[tarjeta.estado];
+  return (
+    <Typography
+      variant="body2"
+      sx={{
+        color: tarjeta.estado === 'confirmada' ? 'text.secondary' : 'warning.main',
+        fontWeight: tarjeta.estado === 'confirmada' ? 400 : 600,
+      }}
+    >
+      {texto}
+    </Typography>
+  );
+};

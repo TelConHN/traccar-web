@@ -22,6 +22,7 @@ import {
   Frase,
   Paradas,
   Subtitulo,
+  LineaTarjeta,
   TarjetaVehiculo,
   Volver,
 } from '../servicios/panel';
@@ -244,6 +245,9 @@ const DetalleBus = ({ v, problema, configura, parada, onParada, onVolver, onCond
             <Typography sx={{ color: v.conductor ? 'text.primary' : 'warning.main' }}>
               {v.conductor ?? 'Sin conductor'}
             </Typography>
+          )}
+          {configura && (
+            <LineaTarjeta tarjeta={v.tarjeta} quien={v.conductor} asignado={v.asignado} />
           )}
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
             {v.linea.nombre} · {v.variante.nombre} · {hora(v.inicio)} a {hora(v.fin)}
@@ -480,15 +484,24 @@ const Hoy = ({ perfil, primerosPasos }) => {
         }
         tira={<TiraDeParadas v={v} />}
         pie={sigue ? `Sigue: ${sigue.nombre}` : v.linea.nombre}
-        lineas={
-          v.desviosAbiertos > 0
+        lineas={[
+          ...(v.desviosAbiertos > 0
             ? [
                 v.desviosAbiertos === 1
                   ? 'Tiene 1 desvío por revisar.'
                   : `Tiene ${v.desviosAbiertos} desvíos por revisar.`,
               ]
-            : []
-        }
+            : []),
+          // Manda la tarjeta: si la pasó otra persona, se dice acá sin abrir el bus.
+          ...(perfil.configura && v.tarjeta?.estado === 'otro'
+            ? [
+                `Maneja ${v.conductor ?? 'otra persona'} con su tarjeta${v.asignado ? `, no ${v.asignado}` : ''}.`,
+              ]
+            : []),
+          ...(perfil.configura && v.tarjeta?.estado === 'desconocida'
+            ? [`Se pasó una tarjeta sin registrar (${v.tarjeta.codigo}).`]
+            : []),
+        ]}
         onAbrir={() => abrir(v.id)}
         acciones={acciones}
       />

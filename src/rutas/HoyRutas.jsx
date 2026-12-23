@@ -15,7 +15,15 @@ import RouteIcon from '@mui/icons-material/Route';
 import PrimerosPasos, { tituloDePasos } from '../servicios/PrimerosPasos';
 import Espera from '../servicios/Espera';
 import Tablero, { imagenDe, usePosiciones } from '../servicios/Tablero';
-import { Avance, Frase, Paradas, Subtitulo, TarjetaVehiculo, Volver } from '../servicios/panel';
+import {
+  Avance,
+  Frase,
+  LineaTarjeta,
+  Paradas,
+  Subtitulo,
+  TarjetaVehiculo,
+  Volver,
+} from '../servicios/panel';
 import { Vehiculo } from '../servicios/dibujos';
 import rutasApi from './api';
 import { estadoParada } from './visual';
@@ -184,7 +192,17 @@ const useTrazos = (rutas) => {
 };
 
 /// Una ruta abierta: quién la lleva, adónde va y qué pasó en cada lugar.
-const DetalleRuta = ({ j, nombre, vehiculo, conductor, parada, onParada, onVolver, enviar }) => {
+const DetalleRuta = ({
+  j,
+  nombre,
+  vehiculo,
+  conductor,
+  tarjeta,
+  parada,
+  onParada,
+  onVolver,
+  enviar,
+}) => {
   const navigate = useNavigate();
   const fallidas = new Map(
     (j.resumen?.noEntregadas ?? []).map((p) => [p.nombre, p.motivo ?? null]),
@@ -204,6 +222,7 @@ const DetalleRuta = ({ j, nombre, vehiculo, conductor, parada, onParada, onVolve
             {nombre}
           </Typography>
           <Typography>{conductor}</Typography>
+          {tarjeta}
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
             {vehiculo}
           </Typography>
@@ -400,7 +419,10 @@ const HoyRutas = ({
         key={j.id}
         tipo="camion"
         nombre={nombreDeRuta(j, nombreConductor)}
-        detalle={`${nombreVehiculo(j.traccarDeviceId)} · ${nombreConductor(j.conductorUserId)}`}
+        // Manda la tarjeta: si la pasó otra persona, se nombra a quien maneja de verdad.
+        detalle={`${nombreVehiculo(j.traccarDeviceId)} · ${nombreConductor(
+          j.tarjeta?.estado === 'otro' ? j.tarjeta.conductorId : j.conductorUserId,
+        )}`}
         tono={est.tono}
         estado={est.texto}
         grande={
@@ -414,7 +436,15 @@ const HoyRutas = ({
             puntos={ps.map((p, k) => ({ clave: p.id, lugar: k / tramos, estado: p.estado }))}
           />
         }
-        lineas={pide ? motivos(j.resumen ?? {}).map((t) => `${t}.`) : []}
+        lineas={[
+          ...(pide ? motivos(j.resumen ?? {}).map((t) => `${t}.`) : []),
+          ...(j.tarjeta?.estado === 'otro'
+            ? [`Maneja con su tarjeta, no ${nombreConductor(j.conductorUserId)}.`]
+            : []),
+          ...(j.tarjeta?.estado === 'desconocida'
+            ? [`Se pasó una tarjeta sin registrar (${j.tarjeta.codigo}).`]
+            : []),
+        ]}
         pie={
           borrador ? `Sale ${hora(ps[0]?.horaEstimada)}. El conductor no la tiene.` : haciaDonde(j)
         }
@@ -506,7 +536,18 @@ const HoyRutas = ({
           j={abierta}
           nombre={nombreDeRuta(abierta, nombreConductor)}
           vehiculo={nombreVehiculo(abierta.traccarDeviceId)}
-          conductor={nombreConductor(abierta.conductorUserId)}
+          conductor={nombreConductor(
+            abierta.tarjeta?.estado === 'otro'
+              ? abierta.tarjeta.conductorId
+              : abierta.conductorUserId,
+          )}
+          tarjeta={
+            <LineaTarjeta
+              tarjeta={abierta.tarjeta}
+              quien={nombreConductor(abierta.tarjeta?.conductorId)}
+              asignado={nombreConductor(abierta.conductorUserId)}
+            />
+          }
           parada={parada}
           onParada={setParada}
           onVolver={() => setBusqueda({})}
