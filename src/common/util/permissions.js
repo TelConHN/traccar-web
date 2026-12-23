@@ -31,14 +31,30 @@ export const useRestriction = (key) =>
     return !admin && (serverValue || userValue);
   });
 
+// Servicio pagado «Reportes y respaldo» (lo enciende el panel según el contrato): suma estos informes
+// y «Mi respaldo» a los que la cuenta ya tenga. Misma lista que ClientRestrictions.PLAN_REPORTS.
+export const REPORTS_PLAN_KEY = 'reportesRespaldo';
+const PLAN_REPORTS = [
+  'combined',
+  'events',
+  'geofences',
+  'trips',
+  'stops',
+  'summary',
+  'chart',
+  'route',
+  'replay',
+  'backup',
+];
+
+export const hasReportsPlan = (user) => user?.attributes?.[REPORTS_PLAN_KEY] === true;
+
 // Reportes habilitados para la cuenta. Es la misma regla del servidor (ClientRestrictions): sin
 // el atributo, que nunca se configuró, solo el recorrido; el servidor rechaza los demás.
 export const allowedReportKeys = (user) => {
   const value = user?.attributes?.allowedReports;
-  if (value == null) {
-    return ['replay'];
-  }
-  return String(value).split(',').filter(Boolean);
+  const own = value == null ? ['replay'] : String(value).split(',').filter(Boolean);
+  return hasReportsPlan(user) ? [...new Set([...own, ...PLAN_REPORTS])] : own;
 };
 
 // «Permisos en la app» del panel de administración: sin recorrido (sinRecorrido) o sin comandos

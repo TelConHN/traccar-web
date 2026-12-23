@@ -14,6 +14,7 @@ import EventRepeatIcon from '@mui/icons-material/EventRepeat';
 import NotesIcon from '@mui/icons-material/Notes';
 import ShareLocationIcon from '@mui/icons-material/ShareLocation';
 import VerifiedUserIcon from '@mui/icons-material/VerifiedUser';
+import SaveAltIcon from '@mui/icons-material/SaveAlt';
 import { useSelector } from 'react-redux';
 import { useLocation } from 'react-router-dom';
 import { useTranslation } from '../../common/components/LocalizationProvider';
@@ -32,7 +33,12 @@ const ReportsMenu = () => {
   const admin = useAdministrator();
   const readonly = useRestriction('readonly');
   // Cada render arma la lista de nuevo: el selector devuelve el usuario, no un arreglo nuevo.
-  const allowedReports = allowedReportKeys(useSelector((state) => state.session.user));
+  const user = useSelector((state) => state.session.user);
+  const allowedReports = allowedReportKeys(user);
+  // «Mi respaldo» con el servicio «Reportes y respaldo». Sin él, la misma página cuenta qué trae y cómo
+  // pedirlo; no se le ofrece a quien no lo contrata (conductores y encargados de Rutas, enlaces temporales).
+  const hasBackup = !admin && allowedReports.includes('backup');
+  const offerPlan = !admin && !hasBackup && !user.temporary && !user.attributes?.['rutas.rol'];
 
   // No pasa por los informes que habilita la administración: son los enlaces que la propia cuenta creó.
   const canShare = useSelector(
@@ -145,6 +151,14 @@ const ReportsMenu = () => {
       </List>
       <Divider />
       <List>
+        {(hasBackup || offerPlan) && (
+          <MenuItem
+            title={hasBackup ? 'Mi respaldo' : 'Más informes'}
+            link="/reports/backup"
+            icon={<SaveAltIcon />}
+            selected={location.pathname === '/reports/backup'}
+          />
+        )}
         {canShare && (
           <MenuItem
             title="Enlaces compartidos"

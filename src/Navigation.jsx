@@ -67,6 +67,7 @@ const EmulatorPage = lazy(() => import('./other/EmulatorPage'));
 const StreamPage = lazy(() => import('./other/StreamPage'));
 const AuditPage = lazy(() => import('./reports/AuditPage'));
 const ShareReportPage = lazy(() => import('./reports/ShareReportPage'));
+const BackupPage = lazy(() => import('./reports/BackupPage'));
 // Pantallas propias de TelConHN.
 const CargaPage = lazy(() => import('./other/CargaPage'));
 const ProductsPage = lazy(() => import('./settings/ProductsPage'));
@@ -234,6 +235,7 @@ const Navigation = () => {
 
           <Route path="reports">
             <Route path="shares" element={<ShareReportPage />} />
+            <Route path="backup" element={<BackupPage />} />
             <Route path="combined" element={<CombinedReportPage />} />
             <Route path="chart" element={<ChartReportPage />} />
             <Route path="events" element={<EventReportPage />} />
