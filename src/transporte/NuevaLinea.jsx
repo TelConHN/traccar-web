@@ -33,9 +33,6 @@ import {
   Paper,
   Radio,
   Stack,
-  Step,
-  StepLabel,
-  Stepper,
   TextField,
   ToggleButton,
   ToggleButtonGroup,
@@ -51,6 +48,7 @@ import MapView, { map } from '../map/core/MapView';
 import MapCamera from '../map/MapCamera';
 import MapScale from '../map/MapScale';
 import LineaEnMapa from './LineaEnMapa';
+import { PasosAsistente, MARGEN_MAPA } from '../rutas/visual';
 import transporteApi from './api';
 import { PanelTrazo, PuntosEnMapa, puntosDesdeTrazo, usePuntos, useTrazado } from './EditorTrazo';
 
@@ -105,7 +103,10 @@ const useStyles = makeStyles()((theme) => ({
   },
 }));
 
-const PASOS = ['Elegir el trazo', 'Revisar', 'Paradas'];
+const PASOS = ['El camino', 'El nombre', 'Las paradas'];
+
+/// Cuántos días hacia atrás se busca el último viaje del bus.
+const DIAS_ATRAS = 7;
 
 const ayer = () => {
   const d = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -166,23 +167,43 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
     if (telefono && paso > 0) mapaRef.current?.scrollIntoView({ block: 'start' });
   }, [paso, telefono]);
 
-  const cargarViajes = async () => {
-    if (!deviceId || !fecha) return;
+  // Al abrir (o al cambiar de bus) se busca solo el último día con viajes: quien empieza no sabe
+  // qué día anduvo el bus, y encontrarse con «ese día no hizo ningún viaje» parece un error.
+  // `sinViajes`: en toda la semana no hizo ninguno, así que se ofrece marcarlo en el mapa.
+  const [sinViajes, setSinViajes] = useState(false);
+  const pedidoRef = useRef(0);
+  const cargarViajes = async (bus, dias) => {
+    pedidoRef.current += 1;
+    const pedido = pedidoRef.current;
+    const vigente = () => pedido === pedidoRef.current;
     setError('');
     setViajes(null);
     setViajeElegido(null);
+    setSinViajes(false);
     try {
-      setViajes(await transporteApi.viajes(deviceId, fecha));
+      for (const dia of dias) {
+        const lista = await transporteApi.viajes(bus, dia);
+        if (!vigente()) return;
+        if (lista.length > 0 || dias.length === 1) {
+          setFecha(dia);
+          setViajes(lista);
+          return;
+        }
+      }
+      setSinViajes(true);
+      setViajes([]);
     } catch (e) {
-      setError(e.message);
+      if (vigente()) setError(e.message);
     }
   };
 
   useEffect(() => {
-    if (metodo === 'viaje') cargarViajes();
-    // cargarViajes depende justo de deviceId y fecha; como función nueva en cada render, no va.
-    // eslint-disable-next-line @eslint-react/exhaustive-deps
-  }, [deviceId, fecha, metodo]);
+    if (metodo !== 'viaje' || !deviceId) return;
+    const dias = [new Date().toLocaleDateString('en-CA')];
+    while (dias.length < DIAS_ATRAS) dias.push(diaAnterior(dias[dias.length - 1]));
+    cargarViajes(deviceId, dias);
+    // cargarViajes es una función nueva en cada render; lo que cambia de verdad es el bus.
+  }, [deviceId, metodo]);
 
   const dibujando = (paso === 0 && metodo === 'paradas') || corrigiendo;
   const trazado = useTrazado(dibujo.puntos, dibujando);
@@ -423,17 +444,27 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
   return (
     <div className={cx(classes.contenedor, !mapaEnUso && classes.sinMapa)}>
       <div className={classes.panel}>
-        <Typography variant="h6" component="h1" fontWeight={600} sx={{ mb: 1.5 }}>
+        <Typography
+          variant="h6"
+          component="h1"
+          sx={{
+            fontWeight: 600,
+            mb: 1.5,
+          }}
+        >
           Nuevo recorrido
         </Typography>
-        <Stepper activeStep={paso} alternativeLabel sx={{ mb: 2 }}>
-          {PASOS.map((p) => (
-            <Step key={p}>
-              <StepLabel>{p}</StepLabel>
-            </Step>
-          ))}
-        </Stepper>
-        {trabajando && <LinearProgress sx={{ mb: 1.5 }} />}
+        <Box sx={{ mb: 2 }}>
+          <PasosAsistente pasos={PASOS} actual={paso} />
+        </Box>
+        {trabajando && (
+          <Box role="status" sx={{ mb: 1.5 }}>
+            <LinearProgress />
+            <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
+              Calculando. Un viaje largo puede tardar un minuto.
+            </Typography>
+          </Box>
+        )}
         {error && (
           <Alert severity="error" onClose={() => setError('')} sx={{ mb: 1.5 }}>
             {error}
@@ -451,23 +482,27 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
             >
               <ToggleButton value="viaje">
                 <DirectionsBusIcon fontSize="small" sx={{ mr: 0.5 }} />
-                Viaje hecho
+                De un viaje
               </ToggleButton>
               <ToggleButton value="paradas">
                 <GestureIcon fontSize="small" sx={{ mr: 0.5 }} />
-                Dibujar
+                En el mapa
               </ToggleButton>
               <ToggleButton value="importar">
                 <UploadFileIcon fontSize="small" sx={{ mr: 0.5 }} />
-                Importar
+                Archivo
               </ToggleButton>
             </ToggleButtonGroup>
 
             {metodo === 'viaje' && (
               <>
-                <Typography variant="body2" color="text.secondary">
-                  Elegí el bus y el día, y después uno de los viajes que hizo: el recorrido sale de
-                  ahí, sin dibujar nada.
+                <Typography
+                  variant="body2"
+                  sx={{
+                    color: 'text.secondary',
+                  }}
+                >
+                  Tocá uno de los viajes que ya hizo el bus: ese va a ser el camino del recorrido.
                 </Typography>
                 <TextField
                   select
@@ -487,15 +522,37 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
                   label="Día"
                   size="small"
                   value={fecha}
-                  onChange={(e) => setFecha(e.target.value)}
+                  onChange={(e) => {
+                    setFecha(e.target.value);
+                    if (e.target.value) cargarViajes(deviceId, [e.target.value]);
+                  }}
                   slotProps={{ inputLabel: { shrink: true } }}
                 />
                 {viajes === null && !error && <LinearProgress />}
-                {viajes && viajes.length === 0 && (
+                {sinViajes && (
+                  <Alert severity="info">
+                    Este bus todavía no hizo viajes en los últimos {DIAS_ATRAS} días. Marcá las
+                    paradas en el mapa, o volvé después de que haga el recorrido una vez.
+                    <Button
+                      variant="contained"
+                      onClick={() => setMetodo('paradas')}
+                      sx={{ display: 'block', mt: 1.5 }}
+                    >
+                      Marcar en el mapa
+                    </Button>
+                  </Alert>
+                )}
+                {viajes && viajes.length === 0 && !sinViajes && (
                   <Alert
                     severity="info"
                     action={
-                      <Button size="small" onClick={() => setFecha(diaAnterior(fecha))}>
+                      <Button
+                        size="small"
+                        onClick={() => {
+                          setFecha(diaAnterior(fecha));
+                          cargarViajes(deviceId, [diaAnterior(fecha)]);
+                        }}
+                      >
                         Día anterior
                       </Button>
                     }
@@ -572,7 +629,12 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
 
             {metodo === 'importar' && (
               <>
-                <Typography variant="body2" color="text.secondary">
+                <Typography
+                  variant="body2"
+                  sx={{
+                    color: 'text.secondary',
+                  }}
+                >
                   Un archivo KML o GPX exportado de otro sistema (o de Rutas). Se toma la línea más
                   larga que traiga; las paradas se agregan después tocando el mapa.
                 </Typography>
@@ -592,11 +654,21 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
 
         {paso === 1 && activa && corrigiendo && (
           <Stack spacing={2}>
-            <Typography variant="subtitle2" fontWeight={700}>
+            <Typography
+              variant="subtitle2"
+              sx={{
+                fontWeight: 700,
+              }}
+            >
               Corregir el trazo{variantes.length > 1 ? ` · ${activa.nombre}` : ''}
             </Typography>
             {activa.crudo?.length > 0 && (
-              <Typography variant="caption" color="text.secondary">
+              <Typography
+                variant="caption"
+                sx={{
+                  color: 'text.secondary',
+                }}
+              >
                 La línea punteada es lo que grabó el GPS: guíate con ella.
               </Typography>
             )}
@@ -709,7 +781,12 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
 
         {paso === 2 && activa && (
           <Stack spacing={1.5}>
-            <Typography variant="body2" color="text.secondary">
+            <Typography
+              variant="body2"
+              sx={{
+                color: 'text.secondary',
+              }}
+            >
               {metodo === 'viaje'
                 ? `Estas son las paradas donde se detuvo el bus${viajesUsados > 1 ? ` (${viajesUsados} viajes comparados)` : ''}. Renombrá, borrá las que sean semáforos, y tocá la línea para agregar otra.`
                 : 'Revisá los nombres. Tocá la línea en el mapa para agregar otra parada.'}
@@ -739,7 +816,12 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
                   key={`${p.latitud}-${p.longitud}`}
                   disableGutters
                   secondaryAction={
-                    <IconButton edge="end" size="small" onClick={() => quitarParada(i)}>
+                    <IconButton
+                      edge="end"
+                      size="small"
+                      aria-label={`Quitar ${p.nombre || `la parada ${i + 1}`}`}
+                      onClick={() => quitarParada(i)}
+                    >
                       <DeleteIcon fontSize="small" />
                     </IconButton>
                   }
@@ -758,7 +840,12 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
                       onChange={(e) => cambiarParada(i, { nombre: e.target.value })}
                     />
                     {p.deViajes != null && (
-                      <Typography variant="caption" color="text.secondary">
+                      <Typography
+                        variant="caption"
+                        sx={{
+                          color: 'text.secondary',
+                        }}
+                      >
                         Se detuvo aquí en {p.deViajes} de {p.totalViajes} viajes · ~{p.segundos} s
                       </Typography>
                     )}
@@ -778,7 +865,12 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
             </Stack>
             {/* Un botón apagado sin motivo parece roto. */}
             {variantes.some((v) => v.paradas.length === 0) && (
-              <Typography variant="caption" color="text.secondary">
+              <Typography
+                variant="caption"
+                sx={{
+                  color: 'text.secondary',
+                }}
+              >
                 Para guardarlo, {variantes.length > 1 ? 'cada sentido necesita' : 'necesita'} al
                 menos una parada: tocá la línea en el mapa.
               </Typography>
@@ -821,7 +913,7 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
           )}
         </MapView>
         <MapScale />
-        {encuadre.length > 1 && <MapCamera coordinates={encuadre} />}
+        {encuadre.length > 1 && <MapCamera padding={MARGEN_MAPA} coordinates={encuadre} />}
       </div>
     </div>
   );

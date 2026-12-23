@@ -39,7 +39,7 @@ const useStyles = makeStyles()((theme) => ({
     alignItems: 'center',
     overflow: 'hidden',
     whiteSpace: 'nowrap',
-    fontSize: '0.72rem',
+    fontSize: '0.75rem',
     fontWeight: 600,
     boxSizing: 'border-box',
   },
@@ -155,10 +155,21 @@ const DiaDelVehiculo = ({ rutas, nueva, horario, titulo }) => {
 
   return (
     <div>
-      <Stack direction="row" justifyContent="space-between" alignItems="baseline">
+      <Stack
+        direction="row"
+        sx={{
+          justifyContent: 'space-between',
+          alignItems: 'baseline',
+        }}
+      >
         <Typography variant="subtitle2">{titulo}</Typography>
         {horario?.entra && horario?.sale && (
-          <Typography variant="caption" color="text.secondary">
+          <Typography
+            variant="caption"
+            sx={{
+              color: 'text.secondary',
+            }}
+          >
             Horario {horario.entra}–{horario.sale}
           </Typography>
         )}
@@ -193,9 +204,10 @@ const DiaDelVehiculo = ({ rutas, nueva, horario, titulo }) => {
           <Typography
             key={m}
             variant="caption"
-            color="text.secondary"
             sx={{
-              fontSize: '0.72rem',
+              color: 'text.secondary',
+              fontSize: '0.75rem',
+
               // En el teléfono, una hora de cada dos: juntas se leían como una sola tira de texto.
               visibility: { xs: i % 2 ? 'hidden' : 'visible', md: 'visible' },
             }}
@@ -205,7 +217,14 @@ const DiaDelVehiculo = ({ rutas, nueva, horario, titulo }) => {
         ))}
       </div>
       {dia.tramos.map((t) => (
-        <Typography key={t.id} variant="caption" color="text.secondary" display="block">
+        <Typography
+          key={t.id}
+          variant="caption"
+          sx={{
+            color: 'text.secondary',
+            display: 'block',
+          }}
+        >
           {t.nombre} · {t.horas}
         </Typography>
       ))}

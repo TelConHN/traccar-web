@@ -4,7 +4,8 @@
 // Cada persona tiene un contacto (hasta 3: la familia, el propio colaborador) y se asigna a uno
 // o más horarios con la parada donde sube. Hermanos comparten contacto: un solo enlace para la
 // familia con una tarjeta por cada uno.
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useConfirmar } from '../servicios/Confirmar';
 import ExcelJS from 'exceljs';
 import { saveAs } from 'file-saver';
@@ -13,6 +14,7 @@ import {
   Box,
   Button,
   Checkbox,
+  Collapse,
   Chip,
   Dialog,
   DialogActions,
@@ -24,24 +26,38 @@ import {
   LinearProgress,
   List,
   ListItem,
+  ListItemButton,
   ListItemText,
   MenuItem,
   Paper,
   Stack,
-  Tab,
-  Tabs,
   TextField,
   Tooltip,
   Typography,
 } from '@mui/material';
+import GroupsIcon from '@mui/icons-material/Groups';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
+import DirectionsBusIcon from '@mui/icons-material/DirectionsBus';
 import DeleteIcon from '@mui/icons-material/Delete';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import DownloadIcon from '@mui/icons-material/Download';
 import { useEffectAsync } from '../reactHelper';
 import { OPERACIONES } from './operaciones';
+import { useGuia } from './GuiaPasos';
 import transporteApi from './api';
+import ElegirBus, { SIN_BUS } from './ElegirBus';
+import ExpedientePasajero from './ExpedientePasajero';
+import Espera from '../servicios/Espera';
+import { usePorPartes } from '../servicios/PorPartes';
+import { Cara } from '../servicios/panel';
+
+/// La primera asignación del formulario: con el bus ya elegido si no hay nada que elegir.
+const asignacionInicial = (opciones, busId) => {
+  const primera = opciones.find((o) => o.busId === busId);
+  return primera ? { turnoId: primera.id, paradaId: '' } : SIN_BUS;
+};
 
 const PERSONA_VACIA = { nombre: '', telefono: '', correo: '' };
 
@@ -57,7 +73,10 @@ const COLUMNAS = [
   'Longitud',
 ];
 
-const Pasajeros = ({ operacion }) => {
+const Pasajeros = ({ operacion, pasajeroId }) => {
+  const { manda } = useGuia();
+  const navigate = useNavigate();
+  const { state: llegada, pathname } = useLocation();
   const [confirmar, dialogoConfirmar] = useConfirmar();
   const op = OPERACIONES[operacion];
   const palabras = op?.pasajeros ?? { plural: 'Pasajeros', singular: 'pasajero' };
@@ -69,8 +88,12 @@ const Pasajeros = ({ operacion }) => {
   const [error, setError] = useState('');
   const [aviso, setAviso] = useState('');
   const [busqueda, setBusqueda] = useState('');
+  // De qué bus se está mirando la lista: el id, 'sin' (los que no tienen) o null (todos).
+  const [bus, setBus] = useState(llegada?.bus ?? null);
+  const [version, setVersion] = useState(0);
   const [dialogo, setDialogo] = useState(null);
   const [dialogoGrupo, setDialogoGrupo] = useState(null);
+  const [masOpciones, setMasOpciones] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [errorDialogo, setErrorDialogo] = useState('');
   const [importando, setImportando] = useState(false);
@@ -93,14 +116,40 @@ const Pasajeros = ({ operacion }) => {
   };
   useEffectAsync(cargar, []);
 
+  // Los buses que tienen recorrido y hora, con cuántos van en cada uno.
+  const buses = [
+    ...new Map(opciones.map((o) => [o.busId, { id: o.busId, nombre: o.bus }])).values(),
+  ]
+    .map((b) => ({
+      ...b,
+      van: (pasajeros ?? []).filter((p) =>
+        p.asignaciones.some((a) => a.turno.traccarDeviceId === b.id),
+      ).length,
+    }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { numeric: true }));
+  const sinBus = (pasajeros ?? []).filter((p) => p.asignaciones.length === 0).length;
+
   const abrirNuevo = () =>
     setDialogo({
       nombre: '',
       grupoId: '',
       personas: [{ ...PERSONA_VACIA }],
       avisos: { minutosAntes: 10, llego: false, salio: false, atraso: true },
-      asignaciones: [],
+      // El bus va primero: es la decisión que importa, y sin él su familia abre el enlace y no ve
+      // nada. No viene uno puesto —se guardaba en el que no era—, salvo que haya uno solo o que se
+      // esté mirando la lista de un bus.
+      asignaciones: opciones.length
+        ? [asignacionInicial(opciones, buses.length === 1 ? buses[0].id : bus)]
+        : [],
     });
+
+  // Quien llega desde «Agregar un estudiante» o desde la guía viene a eso: se le abre de una vez.
+  useEffect(() => {
+    if (!llegada?.nuevo || !pasajeros) return;
+    abrirNuevo();
+    navigate(pathname, { replace: true, state: null });
+    // eslint-disable-next-line @eslint-react/exhaustive-deps
+  }, [llegada, pasajeros]);
 
   const abrirEditar = (p) =>
     setDialogo({
@@ -123,6 +172,9 @@ const Pasajeros = ({ operacion }) => {
       asignaciones: p.asignaciones.map((a) => ({ turnoId: a.turnoId, paradaId: a.paradaId })),
     });
 
+  // Se exige solo lo que se empezó: guardarlo sin bus se puede, con el bus a medias no.
+  const faltaParada = Boolean(dialogo?.asignaciones.some((a) => a.turnoId && !a.paradaId));
+
   const guardar = async () => {
     setGuardando(true);
     setErrorDialogo('');
@@ -130,9 +182,10 @@ const Pasajeros = ({ operacion }) => {
       nombre: dialogo.nombre.trim(),
       grupoId: dialogo.grupoId || null,
       personas: dialogo.personas
-        .filter((x) => x.nombre.trim())
+        .filter((x) => x.nombre.trim() || x.telefono.trim() || x.correo.trim())
         .map((x) => ({
-          nombre: x.nombre.trim(),
+          // Solo el teléfono también vale: antes, sin nombre del contacto, se perdía sin avisar.
+          nombre: x.nombre.trim() || dialogo.nombre.trim(),
           telefono: x.telefono.trim() || null,
           correo: x.correo.trim() || null,
         })),
@@ -144,11 +197,23 @@ const Pasajeros = ({ operacion }) => {
       else await transporteApi.crearPasajero(datos);
       setDialogo(null);
       await cargar();
+      setVersion((v) => v + 1);
     } catch (e) {
       setErrorDialogo(e.message);
     } finally {
       setGuardando(false);
     }
+  };
+
+  const darDeBaja = async (p) => {
+    const ok = await confirmar({
+      titulo: `Dar de baja a ${p.nombre}`,
+      detalle: 'Su enlace de seguimiento deja de funcionar al instante.',
+      accion: 'Dar de baja',
+    });
+    if (!ok) return;
+    navigate('/transporte/pasajeros');
+    accion(() => transporteApi.borrarPasajero(p.id), `${p.nombre} quedó dado de baja.`);
   };
 
   const guardarGrupo = async () => {
@@ -270,242 +335,315 @@ const Pasajeros = ({ operacion }) => {
     }
   };
 
-  const filtrados = (pasajeros ?? []).filter((p) =>
-    `${p.nombre} ${p.grupo?.nombre ?? ''}`.toLowerCase().includes(busqueda.trim().toLowerCase()),
+  const enEseBus = (p) => {
+    if (bus === null) return true;
+    if (bus === 'sin') return p.asignaciones.length === 0;
+    return p.asignaciones.some((a) => a.turno.traccarDeviceId === bus);
+  };
+  const filtrados = (pasajeros ?? []).filter(
+    (p) =>
+      enEseBus(p) &&
+      `${p.nombre} ${p.grupo?.nombre ?? ''}`.toLowerCase().includes(busqueda.trim().toLowerCase()),
   );
-  const opcionDe = (turnoId) => opciones.find((o) => o.id === turnoId);
+  const { aLaVista, verMas } = usePorPartes(filtrados, `${bus}·${busqueda}`);
 
   return (
-    <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 1280 }}>
-      <Stack
-        direction={{ xs: 'column', sm: 'row' }}
-        spacing={1.5}
-        justifyContent="space-between"
-        alignItems={{ sm: 'center' }}
-        sx={{ mb: 1 }}
-      >
-        <div>
-          <Typography variant="h5" component="h1" fontWeight={600}>
-            {palabras.plural}
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Cada {palabras.singular} con su grupo, su contacto y la parada donde sube.
-          </Typography>
-        </div>
-        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-          <Button size="small" startIcon={<DownloadIcon />} onClick={descargarPlantilla}>
-            Plantilla Excel
-          </Button>
+    <Box sx={pasajeroId ? undefined : { p: { xs: 2, md: 3 }, maxWidth: 1280 }}>
+      {pasajeroId ? (
+        <ExpedientePasajero
+          pasajeroId={pasajeroId}
+          palabras={palabras}
+          version={version}
+          onEditar={(id) => {
+            const p = pasajeros?.find((x) => x.id === id);
+            if (p) abrirEditar(p);
+          }}
+          onBaja={darDeBaja}
+        />
+      ) : (
+        <>
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            spacing={1.5}
+            sx={{
+              justifyContent: 'space-between',
+              alignItems: { sm: 'center' },
+              mb: 1,
+            }}
+          >
+            <div>
+              <Typography variant="h5" component="h1" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
+                {pestana === 0
+                  ? pasajeros?.length
+                    ? `${pasajeros.length} ${(pasajeros.length === 1 ? palabras.singular : palabras.plural).toLowerCase()}`
+                    : palabras.plural
+                  : grupos.length
+                    ? `${grupos.length} ${grupos.length === 1 ? 'grupo' : 'grupos'}`
+                    : 'Grupos'}
+              </Typography>
+              <Typography
+                variant="body2"
+                sx={{
+                  color: 'text.secondary',
+                }}
+              >
+                {pestana === 0
+                  ? `En qué bus va cada ${palabras.singular} y dónde sube. Tocá un nombre para ver todo.`
+                  : 'Quienes siguen juntos el mismo bus: un grado, una empresa, un turno.'}
+              </Typography>
+            </div>
+            <Stack
+              direction="row"
+              spacing={1}
+              useFlexGap
+              sx={{ flexWrap: 'wrap', alignItems: 'center' }}
+            >
+              <Button
+                variant={manda ? 'outlined' : 'contained'}
+                startIcon={<AddIcon />}
+                onClick={
+                  pestana === 0
+                    ? abrirNuevo
+                    : () => setDialogoGrupo({ nombre: '', correoResumen: '' })
+                }
+              >
+                {pestana === 0 ? `Nuevo ${palabras.singular}` : 'Nuevo grupo'}
+              </Button>
+              <Button size="small" startIcon={<DownloadIcon />} onClick={descargarPlantilla}>
+                Plantilla Excel
+              </Button>
+              <Button
+                size="small"
+                component="label"
+                startIcon={<UploadFileIcon />}
+                disabled={importando}
+              >
+                Importar
+                <input
+                  hidden
+                  type="file"
+                  accept=".xlsx"
+                  onChange={(e) => {
+                    importar(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+              </Button>
+            </Stack>
+          </Stack>
+
+          {/* No son pestañas: arriba ya están las de la sección, y dos filas seguidas con el mismo
+              nombre no dejaban saber en cuál se estaba. */}
           <Button
             size="small"
-            component="label"
-            startIcon={<UploadFileIcon />}
-            disabled={importando}
+            startIcon={pestana === 0 ? <GroupsIcon /> : <ArrowBackIcon />}
+            onClick={() => setPestana(pestana === 0 ? 1 : 0)}
+            sx={{ mb: 1.5 }}
           >
-            Importar
-            <input
-              hidden
-              type="file"
-              accept=".xlsx"
-              onChange={(e) => {
-                importar(e.target.files?.[0]);
-                e.target.value = '';
-              }}
-            />
+            {pestana === 0 ? `Grupos · ${grupos.length}` : palabras.plural}
           </Button>
-          <Button
-            variant="contained"
-            startIcon={<AddIcon />}
-            onClick={
-              pestana === 0 ? abrirNuevo : () => setDialogoGrupo({ nombre: '', correoResumen: '' })
-            }
-          >
-            {pestana === 0 ? `Nuevo ${palabras.singular}` : 'Nuevo grupo'}
-          </Button>
-        </Stack>
-      </Stack>
 
-      <Tabs value={pestana} onChange={(_, v) => setPestana(v)} sx={{ mb: 1.5 }}>
-        <Tab label={`${palabras.plural} · ${pasajeros?.length ?? 0}`} />
-        <Tab label={`Grupos · ${grupos.length}`} />
-      </Tabs>
-
-      {(!pasajeros || importando) && !error && <LinearProgress sx={{ mb: 1 }} />}
-      {error && (
-        <Alert severity="error" onClose={() => setError('')} sx={{ mb: 1 }}>
-          {error}
-        </Alert>
-      )}
-      {aviso && (
-        <Alert severity="success" onClose={() => setAviso('')} sx={{ mb: 1 }}>
-          {aviso}
-        </Alert>
-      )}
-      {erroresImport.length > 0 && (
-        <Alert severity="warning" sx={{ mb: 1 }} onClose={() => setErroresImport([])}>
-          {erroresImport.slice(0, 20).map((e) => (
-            <div key={e.fila}>
-              Fila {e.fila}: {e.error}
-            </div>
-          ))}
-          {erroresImport.length > 20 && <div>… y {erroresImport.length - 20} más.</div>}
-        </Alert>
-      )}
-      {opciones.length === 0 && pasajeros && (
-        <Alert severity="info" sx={{ mb: 1 }}>
-          Todavía no hay horarios: podés cargar {palabras.plural.toLowerCase()}, pero para
-          asignarles una parada primero hace falta un recorrido con horario.
-        </Alert>
-      )}
-
-      {pestana === 0 && pasajeros && (
-        <>
-          {pasajeros.length > 5 && (
-            <TextField
-              size="small"
-              fullWidth
-              placeholder="Buscar por nombre o grupo"
-              value={busqueda}
-              onChange={(e) => setBusqueda(e.target.value)}
-              sx={{ mb: 1 }}
-            />
-          )}
-          {pasajeros.length === 0 ? (
-            <Alert severity="info">
-              Todavía no hay {palabras.plural.toLowerCase()}. Cargalos uno por uno o con la
-              plantilla de Excel.
+          {!pasajeros && !error && <Espera />}
+          {pasajeros && importando && <LinearProgress sx={{ mb: 1 }} />}
+          {error && (
+            <Alert severity="error" onClose={() => setError('')} sx={{ mb: 1 }}>
+              {error}
             </Alert>
-          ) : (
-            <List disablePadding component={Paper} variant="outlined">
-              {filtrados.map((p, i) => (
-                <ListItem
-                  key={p.id}
-                  divider={i < filtrados.length - 1}
-                  secondaryAction={
-                    <Stack direction="row">
-                      <Tooltip title="Editar">
-                        <IconButton size="small" onClick={() => abrirEditar(p)}>
-                          <EditIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                      <Tooltip title="Dar de baja (corta su enlace al instante)">
+          )}
+          {aviso && (
+            <Alert severity="success" onClose={() => setAviso('')} sx={{ mb: 1 }}>
+              {aviso}
+            </Alert>
+          )}
+          {erroresImport.length > 0 && (
+            <Alert severity="warning" sx={{ mb: 1 }} onClose={() => setErroresImport([])}>
+              {erroresImport.slice(0, 20).map((e) => (
+                <div key={e.fila}>
+                  Fila {e.fila}: {e.error}
+                </div>
+              ))}
+              {erroresImport.length > 20 && <div>… y {erroresImport.length - 20} más.</div>}
+            </Alert>
+          )}
+          {opciones.length === 0 && pasajeros && (
+            <Alert severity="info" sx={{ mb: 1 }}>
+              Todavía no hay horarios: podés cargar {palabras.plural.toLowerCase()}, pero para
+              ponerlos en un bus primero hace falta un recorrido con horario.
+            </Alert>
+          )}
+
+          {pestana === 0 && pasajeros && (
+            <>
+              {buses.length > 0 && pasajeros.length > 0 && (
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  useFlexGap
+                  sx={{ flexWrap: 'wrap', mb: 1.5 }}
+                  role="group"
+                  aria-label="Ver por bus"
+                >
+                  {[
+                    { id: null, nombre: 'Todos', van: pasajeros.length },
+                    ...buses,
+                    ...(sinBus ? [{ id: 'sin', nombre: 'Sin bus', van: sinBus }] : []),
+                  ].map((b) => (
+                    <Chip
+                      key={b.id ?? 'todos'}
+                      icon={typeof b.id === 'number' ? <DirectionsBusIcon /> : undefined}
+                      label={`${b.nombre} · ${b.van}`}
+                      onClick={() => setBus(b.id)}
+                      aria-pressed={bus === b.id}
+                      color={bus === b.id ? 'primary' : b.id === 'sin' ? 'warning' : 'default'}
+                      variant={bus === b.id ? 'filled' : 'outlined'}
+                      sx={{ height: 36 }}
+                    />
+                  ))}
+                </Stack>
+              )}
+              {pasajeros.length > 5 && (
+                <TextField
+                  size="small"
+                  fullWidth
+                  placeholder="Buscar por nombre o grupo"
+                  slotProps={{ htmlInput: { 'aria-label': 'Buscar por nombre o grupo' } }}
+                  value={busqueda}
+                  onChange={(e) => setBusqueda(e.target.value)}
+                  sx={{ mb: 1 }}
+                />
+              )}
+              {pasajeros.length === 0 ? (
+                <Alert severity="info">
+                  Todavía no hay {palabras.plural.toLowerCase()}. Cargalos uno por uno o con la
+                  plantilla de Excel.
+                </Alert>
+              ) : (
+                <List disablePadding component={Paper} variant="outlined">
+                  {filtrados.length === 0 && (
+                    <Typography variant="body2" sx={{ p: 2, color: 'text.secondary' }}>
+                      Nadie con ese nombre o en ese bus.
+                    </Typography>
+                  )}
+                  {aLaVista.map((p, i) => (
+                    <ListItem
+                      key={p.id}
+                      disablePadding
+                      divider={i < aLaVista.length - 1}
+                      secondaryAction={
+                        <Tooltip title="Editar">
+                          <IconButton
+                            onClick={() => abrirEditar(p)}
+                            aria-label={`Editar a ${p.nombre}`}
+                          >
+                            <EditIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      }
+                    >
+                      <ListItemButton
+                        onClick={() => navigate(`/transporte/pasajeros/${p.id}`)}
+                        sx={{ gap: 1.5, minHeight: 64 }}
+                      >
+                        <Cara persona={p} lado={40} />
+                        <ListItemText
+                          primary={
+                            <Stack
+                              direction="row"
+                              spacing={1}
+                              useFlexGap
+                              sx={{ alignItems: 'center', flexWrap: 'wrap' }}
+                            >
+                              <Typography sx={{ fontWeight: 600 }}>{p.nombre}</Typography>
+                              {p.grupo && <Chip size="small" label={p.grupo.nombre} />}
+                            </Stack>
+                          }
+                          secondary={
+                            p.asignaciones.length === 0 ? (
+                              <Box sx={{ color: 'warning.main', fontWeight: 600 }}>
+                                Todavía no tiene bus
+                              </Box>
+                            ) : (
+                              p.asignaciones.map((a) => (
+                                <div key={a.turnoId}>
+                                  <strong>{a.turno.bus}</strong> · sube en {a.parada.nombre} ·{' '}
+                                  {a.turno.horaInicio}
+                                  {a.turno.conductor && ` · lo maneja ${a.turno.conductor}`}
+                                </div>
+                              ))
+                            )
+                          }
+                          slotProps={{
+                            primary: { component: 'div' },
+                            secondary: { component: 'div' },
+                          }}
+                        />
+                      </ListItemButton>
+                    </ListItem>
+                  ))}
+                  {verMas && <Box sx={{ p: 1 }}>{verMas}</Box>}
+                </List>
+              )}
+            </>
+          )}
+
+          {pestana === 1 &&
+            (grupos.length === 0 ? (
+              <Alert severity="info">
+                Un grupo junta a quienes siguen juntos: «4.º grado», «Maquila A · turno mañana». Con
+                un enlace de grupo, la empresa o el supervisor ve todos los buses que lo atienden.
+              </Alert>
+            ) : (
+              <List disablePadding component={Paper} variant="outlined">
+                {grupos.map((g, i) => (
+                  <ListItem
+                    key={g.id}
+                    divider={i < grupos.length - 1}
+                    secondaryAction={
+                      <Stack direction="row">
                         <IconButton
                           size="small"
+                          aria-label={`Editar ${g.nombre}`}
+                          onClick={() =>
+                            setDialogoGrupo({
+                              id: g.id,
+                              nombre: g.nombre,
+                              correoResumen: g.correoResumen ?? '',
+                            })
+                          }
+                        >
+                          <EditIcon fontSize="small" />
+                        </IconButton>
+                        <IconButton
+                          size="small"
+                          aria-label={`Dar de baja ${g.nombre}`}
                           onClick={async () => {
                             const ok = await confirmar({
-                              titulo: `Dar de baja a ${p.nombre}`,
-                              detalle: 'Su enlace de seguimiento deja de funcionar al instante.',
+                              titulo: `Dar de baja el grupo ${g.nombre}`,
+                              detalle: 'El grupo deja de aparecer en la lista.',
                               accion: 'Dar de baja',
                             });
                             if (!ok) return;
                             accion(
-                              () => transporteApi.borrarPasajero(p.id),
-                              `${p.nombre} quedó dado de baja.`,
+                              () => transporteApi.borrarGrupo(g.id),
+                              `El grupo ${g.nombre} quedó dado de baja.`,
                             );
                           }}
                         >
                           <DeleteIcon fontSize="small" />
                         </IconButton>
-                      </Tooltip>
-                    </Stack>
-                  }
-                >
-                  <ListItemText
-                    primary={p.nombre}
-                    secondary={
-                      <Stack
-                        direction="row"
-                        spacing={0.5}
-                        useFlexGap
-                        flexWrap="wrap"
-                        component="span"
-                        sx={{ mt: 0.5, pr: 8 }}
-                      >
-                        {p.grupo && <Chip size="small" label={p.grupo.nombre} />}
-                        {p.asignaciones.map((a) => (
-                          <Chip
-                            key={a.turnoId}
-                            size="small"
-                            variant="outlined"
-                            label={`${a.turno.horaInicio} · ${a.parada.nombre}`}
-                          />
-                        ))}
-                        {p.asignaciones.length === 0 && (
-                          <Chip
-                            size="small"
-                            color="warning"
-                            variant="outlined"
-                            label="Sin parada"
-                          />
-                        )}
-                        {(p.contacto.personas ?? []).filter((x) => x.correo).length === 0 && (
-                          <Chip size="small" variant="outlined" label="Sin correo para avisos" />
-                        )}
                       </Stack>
                     }
-                    slotProps={{ secondary: { component: 'div' } }}
-                  />
-                </ListItem>
-              ))}
-            </List>
-          )}
+                  >
+                    <ListItemText
+                      primary={g.nombre}
+                      secondary={`${g.pasajeros} ${g.pasajeros === 1 ? palabras.singular : palabras.plural.toLowerCase()}${g.correoResumen ? ` · resumen diario a ${g.correoResumen}` : ''}`}
+                    />
+                  </ListItem>
+                ))}
+              </List>
+            ))}
         </>
       )}
-
-      {pestana === 1 &&
-        (grupos.length === 0 ? (
-          <Alert severity="info">
-            Un grupo junta a quienes siguen juntos: «4.º grado», «Maquila A · turno mañana». Con un
-            enlace de grupo, la empresa o el supervisor ve todos los buses que lo atienden.
-          </Alert>
-        ) : (
-          <List disablePadding component={Paper} variant="outlined">
-            {grupos.map((g, i) => (
-              <ListItem
-                key={g.id}
-                divider={i < grupos.length - 1}
-                secondaryAction={
-                  <Stack direction="row">
-                    <IconButton
-                      size="small"
-                      onClick={() =>
-                        setDialogoGrupo({
-                          id: g.id,
-                          nombre: g.nombre,
-                          correoResumen: g.correoResumen ?? '',
-                        })
-                      }
-                    >
-                      <EditIcon fontSize="small" />
-                    </IconButton>
-                    <IconButton
-                      size="small"
-                      onClick={async () => {
-                        const ok = await confirmar({
-                          titulo: `Dar de baja el grupo ${g.nombre}`,
-                          detalle: 'El grupo deja de aparecer en la lista.',
-                          accion: 'Dar de baja',
-                        });
-                        if (!ok) return;
-                        accion(
-                          () => transporteApi.borrarGrupo(g.id),
-                          `El grupo ${g.nombre} quedó dado de baja.`,
-                        );
-                      }}
-                    >
-                      <DeleteIcon fontSize="small" />
-                    </IconButton>
-                  </Stack>
-                }
-              >
-                <ListItemText
-                  primary={g.nombre}
-                  secondary={`${g.pasajeros} ${g.pasajeros === 1 ? palabras.singular : palabras.plural.toLowerCase()}${g.correoResumen ? ` · resumen diario a ${g.correoResumen}` : ''}`}
-                />
-              </ListItem>
-            ))}
-          </List>
-        ))}
 
       <Dialog open={Boolean(dialogo)} onClose={() => setDialogo(null)} fullWidth maxWidth="sm">
         <DialogTitle>
@@ -521,23 +659,53 @@ const Pasajeros = ({ operacion }) => {
                 value={dialogo.nombre}
                 onChange={(e) => setDialogo({ ...dialogo, nombre: e.target.value })}
               />
-              <TextField
-                select
-                size="small"
-                label="Grupo (opcional)"
-                value={dialogo.grupoId}
-                onChange={(e) => setDialogo({ ...dialogo, grupoId: e.target.value })}
-              >
-                <MenuItem value="">Sin grupo</MenuItem>
-                {grupos.map((g) => (
-                  <MenuItem key={g.id} value={g.id}>
-                    {g.nombre}
-                  </MenuItem>
-                ))}
-              </TextField>
+              <Divider textAlign="left">
+                <Typography variant="caption">¿En qué bus va?</Typography>
+              </Divider>
+              {dialogo.asignaciones.map((a, i) => (
+                <ElegirBus
+                  // El orden es su identidad: se agregan al final y se quitan por posición.
+
+                  key={i}
+                  valor={a}
+                  opciones={opciones}
+                  palabras={palabras}
+                  onCambio={(nuevo) =>
+                    setDialogo((d) => ({
+                      ...d,
+                      asignaciones: d.asignaciones.map((y, j) => (j === i ? nuevo : y)),
+                    }))
+                  }
+                  onQuitar={() =>
+                    setDialogo((d) => ({
+                      ...d,
+                      asignaciones: d.asignaciones.filter((_, j) => j !== i),
+                    }))
+                  }
+                />
+              ))}
+              {opciones.length > 0 && (
+                <Button
+                  size="small"
+                  sx={{ alignSelf: 'flex-start' }}
+                  onClick={() =>
+                    setDialogo((d) => ({ ...d, asignaciones: [...d.asignaciones, SIN_BUS] }))
+                  }
+                >
+                  {dialogo.asignaciones.length ? 'Agregar el regreso u otro bus' : 'Elegir bus'}
+                </Button>
+              )}
+              {opciones.length === 0 && (
+                <Alert severity="info">
+                  Todavía ningún bus tiene recorrido y hora. Podés guardarlo así y elegirle el bus
+                  después.
+                </Alert>
+              )}
 
               <Divider textAlign="left">
-                <Typography variant="caption">Contacto (hasta 3 personas)</Typography>
+                <Typography variant="caption">
+                  {operacion === 'personal' ? 'Contacto' : 'A quién se le manda el enlace'}
+                </Typography>
               </Divider>
               {dialogo.personas.map((x, i) => (
                 <Stack key={i} direction={{ xs: 'column', sm: 'row' }} spacing={1}>
@@ -600,178 +768,143 @@ const Pasajeros = ({ operacion }) => {
                 </Button>
               )}
 
-              <Divider textAlign="left">
-                <Typography variant="caption">Avisos por correo</Typography>
-              </Divider>
-              <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      checked={Boolean(dialogo.avisos.minutosAntes)}
-                      onChange={(e) =>
-                        setDialogo({
-                          ...dialogo,
-                          avisos: { ...dialogo.avisos, minutosAntes: e.target.checked ? 10 : null },
-                        })
-                      }
-                    />
-                  }
-                  label="Cuando el bus esté a"
-                />
-                <TextField
-                  type="number"
-                  size="small"
-                  disabled={!dialogo.avisos.minutosAntes}
-                  value={dialogo.avisos.minutosAntes ?? 10}
-                  onChange={(e) =>
-                    setDialogo({
-                      ...dialogo,
-                      avisos: {
-                        ...dialogo.avisos,
-                        minutosAntes: Math.min(60, Math.max(1, Number(e.target.value) || 1)),
-                      },
-                    })
-                  }
-                  sx={{ width: 80 }}
-                />
-                <Typography variant="body2">minutos</Typography>
-              </Stack>
-              <Stack direction="row" useFlexGap flexWrap="wrap">
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      checked={dialogo.avisos.llego}
-                      onChange={(e) =>
-                        setDialogo({
-                          ...dialogo,
-                          avisos: { ...dialogo.avisos, llego: e.target.checked },
-                        })
-                      }
-                    />
-                  }
-                  label="Llegó a la parada"
-                />
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      checked={dialogo.avisos.salio}
-                      onChange={(e) =>
-                        setDialogo({
-                          ...dialogo,
-                          avisos: { ...dialogo.avisos, salio: e.target.checked },
-                        })
-                      }
-                    />
-                  }
-                  label="Salió de la parada"
-                />
-                <FormControlLabel
-                  control={
-                    <Checkbox
-                      checked={dialogo.avisos.atraso}
-                      onChange={(e) =>
-                        setDialogo({
-                          ...dialogo,
-                          avisos: { ...dialogo.avisos, atraso: e.target.checked },
-                        })
-                      }
-                    />
-                  }
-                  label="Más de 15 min de atraso"
-                />
-              </Stack>
-
-              <Divider textAlign="left">
-                <Typography variant="caption">Horarios y parada</Typography>
-              </Divider>
-              {dialogo.asignaciones.map((a, i) => (
-                <Stack
-                  key={i}
-                  direction={{ xs: 'column', sm: 'row' }}
-                  spacing={1}
-                  alignItems={{ sm: 'center' }}
-                >
-                  <TextField
-                    select
-                    size="small"
-                    label="Horario"
-                    value={a.turnoId}
-                    onChange={(e) =>
-                      setDialogo({
-                        ...dialogo,
-                        asignaciones: dialogo.asignaciones.map((y, j) =>
-                          j === i ? { turnoId: e.target.value, paradaId: '' } : y,
-                        ),
-                      })
-                    }
-                    sx={{ flex: 2 }}
-                  >
-                    {opciones.map((o) => (
-                      <MenuItem key={o.id} value={o.id}>
-                        {o.nombre}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                  <TextField
-                    select
-                    size="small"
-                    label="Parada"
-                    value={a.paradaId}
-                    disabled={!a.turnoId}
-                    onChange={(e) =>
-                      setDialogo({
-                        ...dialogo,
-                        asignaciones: dialogo.asignaciones.map((y, j) =>
-                          j === i ? { ...y, paradaId: e.target.value } : y,
-                        ),
-                      })
-                    }
-                    sx={{ flex: 1.5 }}
-                  >
-                    {(opcionDe(a.turnoId)?.paradas ?? []).map((p) => (
-                      <MenuItem key={p.id} value={p.id}>
-                        {p.orden}. {p.nombre}
-                      </MenuItem>
-                    ))}
-                  </TextField>
-                  <IconButton
-                    size="small"
-                    onClick={() =>
-                      setDialogo({
-                        ...dialogo,
-                        asignaciones: dialogo.asignaciones.filter((_, j) => j !== i),
-                      })
-                    }
-                  >
-                    <DeleteIcon fontSize="small" />
-                  </IconButton>
-                </Stack>
-              ))}
               <Button
                 size="small"
                 sx={{ alignSelf: 'flex-start' }}
-                disabled={opciones.length === 0}
-                onClick={() =>
-                  setDialogo({
-                    ...dialogo,
-                    asignaciones: [
-                      ...dialogo.asignaciones,
-                      { turnoId: opciones[0]?.id ?? '', paradaId: '' },
-                    ],
-                  })
-                }
+                onClick={() => setMasOpciones((v) => !v)}
               >
-                Asignar a un horario
+                {masOpciones ? 'Menos opciones' : 'Grupo y avisos por correo'}
               </Button>
+              <Collapse in={masOpciones}>
+                <Stack spacing={2} sx={{ pt: 1 }}>
+                  <TextField
+                    select
+                    size="small"
+                    label="Grupo (opcional)"
+                    value={dialogo.grupoId}
+                    onChange={(e) => setDialogo({ ...dialogo, grupoId: e.target.value })}
+                  >
+                    <MenuItem value="">Sin grupo</MenuItem>
+                    {grupos.map((g) => (
+                      <MenuItem key={g.id} value={g.id}>
+                        {g.nombre}
+                      </MenuItem>
+                    ))}
+                  </TextField>
+
+                  <Divider textAlign="left">
+                    <Typography variant="caption">Avisos por correo</Typography>
+                  </Divider>
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    useFlexGap
+                    sx={{
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={Boolean(dialogo.avisos.minutosAntes)}
+                          onChange={(e) =>
+                            setDialogo({
+                              ...dialogo,
+                              avisos: {
+                                ...dialogo.avisos,
+                                minutosAntes: e.target.checked ? 10 : null,
+                              },
+                            })
+                          }
+                        />
+                      }
+                      label="Cuando el bus esté a"
+                    />
+                    <TextField
+                      type="number"
+                      size="small"
+                      disabled={!dialogo.avisos.minutosAntes}
+                      value={dialogo.avisos.minutosAntes ?? 10}
+                      onChange={(e) =>
+                        setDialogo({
+                          ...dialogo,
+                          avisos: {
+                            ...dialogo.avisos,
+                            minutosAntes: Math.min(60, Math.max(1, Number(e.target.value) || 1)),
+                          },
+                        })
+                      }
+                      sx={{ width: 80 }}
+                    />
+                    <Typography variant="body2">minutos</Typography>
+                  </Stack>
+                  <Stack
+                    direction="row"
+                    useFlexGap
+                    sx={{
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={dialogo.avisos.llego}
+                          onChange={(e) =>
+                            setDialogo({
+                              ...dialogo,
+                              avisos: { ...dialogo.avisos, llego: e.target.checked },
+                            })
+                          }
+                        />
+                      }
+                      label="Llegó a la parada"
+                    />
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={dialogo.avisos.salio}
+                          onChange={(e) =>
+                            setDialogo({
+                              ...dialogo,
+                              avisos: { ...dialogo.avisos, salio: e.target.checked },
+                            })
+                          }
+                        />
+                      }
+                      label="Salió de la parada"
+                    />
+                    <FormControlLabel
+                      control={
+                        <Checkbox
+                          checked={dialogo.avisos.atraso}
+                          onChange={(e) =>
+                            setDialogo({
+                              ...dialogo,
+                              avisos: { ...dialogo.avisos, atraso: e.target.checked },
+                            })
+                          }
+                        />
+                      }
+                      label="Más de 15 min de atraso"
+                    />
+                  </Stack>
+                </Stack>
+              </Collapse>
               {errorDialogo && <Alert severity="error">{errorDialogo}</Alert>}
             </Stack>
           )}
         </DialogContent>
         <DialogActions>
+          {faltaParada && (
+            <Typography variant="body2" sx={{ color: 'text.secondary', mr: 'auto', pl: 1 }}>
+              Elegí la parada donde sube.
+            </Typography>
+          )}
           <Button onClick={() => setDialogo(null)}>Cancelar</Button>
           <Button
             variant="contained"
-            disabled={guardando || !dialogo?.nombre.trim()}
+            disabled={guardando || !dialogo?.nombre.trim() || faltaParada}
             onClick={guardar}
           >
             Guardar

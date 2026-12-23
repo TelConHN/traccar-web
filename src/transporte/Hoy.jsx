@@ -1,330 +1,685 @@
-// Hoy: cada recorrido como una tira recta con sus paradas —como un mapa de metro— y los buses
-// encima. Verde en ruta, ámbar detrás de lo esperado, rojo desviado, gris sin datos.
+// Ahora: dónde va cada bus, en el mapa y con palabras.
 //
-// Es la pantalla principal por una razón (TRANSPORTE.md §9): sobre un mapa, 20 buses de 5 líneas
-// son puntos sueltos; en una tira se lee sin leer quién va pegado a quién y quién va atrás. Se
-// refresca cada 15 s. Tocar un bus abre su viaje.
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { makeStyles } from 'tss-react/mui';
-import { Alert, Box, Chip, LinearProgress, Paper, Stack, Tooltip, Typography } from '@mui/material';
-import DirectionsBusIcon from '@mui/icons-material/DirectionsBus';
+// Arriba una sola frase dice cómo está todo. Debajo, una tarjeta por bus: cómo va, cuántos minutos
+// le faltan a la próxima parada y qué hay que resolver, con lo que necesita a alguien primero. Tocar
+// un bus —en el mapa o en la lista— abre sus paradas con los minutos de cada una y quién sube.
+//
+// Los minutos son los mismos que ven las familias en su enlace (los calcula el servidor), así la
+// escuela y la familia nunca leen dos números distintos. Se refresca cada 15 s; el bus se mueve solo
+// con cada posición del GPS.
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Alert, Box, Button, Link, Typography } from '@mui/material';
 import transporteApi from './api';
+import rutasApi from '../rutas/api';
+import { estadoParada } from '../rutas/visual';
+import Espera from '../servicios/Espera';
+import Tablero, { imagenDe, usePosiciones } from '../servicios/Tablero';
+import {
+  Avance,
+  Cara,
+  Caras,
+  Frase,
+  Paradas,
+  Subtitulo,
+  TarjetaVehiculo,
+  Volver,
+} from '../servicios/panel';
+import { Vehiculo } from '../servicios/dibujos';
+import CambiarConductorDialog from './CambiarConductorDialog';
 
 const REFRESCO_MS = 15_000;
 
-const useStyles = makeStyles()((theme) => ({
-  tira: {
-    position: 'relative',
-    height: 76,
-    margin: theme.spacing(2, 2.5, 1),
-  },
-  riel: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: 40,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: theme.palette.action.selected,
-  },
-  parada: {
-    position: 'absolute',
-    top: 36,
-    width: 14,
-    height: 14,
-    marginLeft: -7,
-    borderRadius: '50%',
-    border: `2px solid ${theme.palette.background.paper}`,
-    backgroundColor: theme.palette.text.disabled,
-    boxSizing: 'border-box',
-  },
-  terminal: { backgroundColor: theme.palette.error.main },
-  paradaHecha: { backgroundColor: theme.palette.success.main },
-  paradaSaltada: { backgroundColor: theme.palette.warning.main },
-  bus: {
-    position: 'absolute',
-    top: 2,
-    width: 30,
-    height: 30,
-    marginLeft: -15,
-    borderRadius: '50%',
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    color: theme.palette.common.white,
-    cursor: 'pointer',
-    boxShadow: theme.shadows[2],
-    transition: 'left 1s linear',
-    '& svg': { fontSize: 18 },
-  },
-  etiqueta: {
-    position: 'absolute',
-    top: 52,
-    transform: 'translateX(-50%)',
-    fontSize: '0.72rem',
-    lineHeight: 1.2,
-    color: theme.palette.text.secondary,
-    width: 'max-content',
-    maxWidth: 110,
-    textAlign: 'center',
-  },
-  // Las puntas se alinean hacia adentro y pueden usar casi media tira: centradas sobre el borde,
-  // la mitad del nombre quedaba fuera de la tarjeta.
-  etiquetaInicio: { transform: 'none', textAlign: 'left', maxWidth: '46%' },
-  etiquetaFin: { transform: 'translateX(-100%)', textAlign: 'right', maxWidth: '46%' },
-}));
-
-const COLOR = {
-  en_ruta: 'success.main',
-  atrasado: 'warning.main',
-  desviado: 'error.main',
-  sin_datos: 'text.disabled',
-  programado: 'action.disabled',
-  terminado: 'text.disabled',
-};
-
-const TEXTO = {
-  en_ruta: 'En ruta',
-  atrasado: 'Va detrás de lo esperado',
-  desviado: 'Desviado',
-  sin_datos: 'Sin datos suficientes',
-  programado: 'Todavía no sale',
-  terminado: 'Terminó',
-};
-
 const hora = (d) =>
-  d ? new Date(d).toLocaleTimeString('es-HN', { hour: '2-digit', minute: '2-digit' }) : '—';
+  d ? new Date(d).toLocaleTimeString('es-HN', { hour: 'numeric', minute: '2-digit' }) : '—';
 
-/// Fase 8: frecuencia real entre buses de un recorrido, medida en la primera parada.
-const FrecuenciaLinea = ({ frecuencia: f }) => {
-  if (!f || f.intervalos.length === 0 || f.promedioMin == null) return null;
+const diaDe = (s) => {
+  if (s.dias === 1) return 'Mañana';
+  const d = new Date(s.inicio).toLocaleDateString('es-HN', {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+  });
+  return d.charAt(0).toUpperCase() + d.slice(1);
+};
+
+/// Lo que necesita a alguien ahora, de lo más urgente a lo menos. `corto` va en la tarjeta y `frase`
+/// arriba, cuando es lo único que pasa.
+const PROBLEMAS = {
+  revisar: {
+    corto: 'Falta revisar el bus',
+    frase: (b) => `Nadie confirmó que ${b} quedó vacío`,
+  },
+  desviado: { corto: 'Se salió del camino', frase: (b) => `${b} se salió del camino` },
+  sin_datos: { corto: 'El GPS no manda señal', frase: (b) => `${b} no manda señal` },
+  conductor: { corto: 'Sin conductor', frase: (b) => `A ${b} le falta conductor` },
+  atrasado: { corto: 'Va atrasado', frase: (b) => `${b} va atrasado` },
+};
+const URGENCIA = Object.keys(PROBLEMAS);
+
+/// «Sin señal» solo con el viaje en curso: uno que ya cerró sin datos es información para el reporte,
+/// no algo que se pueda arreglar en este momento.
+const problemaDe = (v, usaConductores) => {
+  if (v.revision?.vencida) return 'revisar';
+  if (v.situacion === 'desviado') return 'desviado';
+  if (v.situacion === 'sin_datos' && v.estado === 'en_curso') return 'sin_datos';
+  if (usaConductores && !v.conductorUserId && !['terminado', 'sin_datos'].includes(v.estado)) {
+    return 'conductor';
+  }
+  return v.situacion === 'atrasado' ? 'atrasado' : null;
+};
+
+/// La parada a la que va: la de menos minutos. En un circuito, después de la última viene la primera.
+const siguienteDe = (v) =>
+  v.paradas.reduce(
+    (mejor, p) => (p.minutos != null && (mejor == null || p.minutos < mejor.minutos) ? p : mejor),
+    null,
+  );
+
+const pasada = (v, p) =>
+  v.estado === 'terminado' || (v.avance != null && p.metroEnLinea <= v.avance.metro);
+
+const estadoEnElCamino = (v, p, siguiente) => {
+  if (p.id === siguiente?.id) return 'siguiente';
+  if (!pasada(v, p)) return 'pendiente';
+  return estadoParada(p.resultado) === 'fallo' ? 'fallo' : 'hecha';
+};
+
+const TiraDeParadas = ({ v }) => {
+  const total = Math.max(1, v.variante.metros);
+  const siguiente = siguienteDe(v);
   return (
-    <Typography
-      variant="caption"
-      color={f.amontonados ? 'warning.main' : 'text.secondary'}
-      sx={{ px: 1.5, pb: 1.5, display: 'block' }}
-    >
-      Pasan cada {f.promedioMin} min
-      {f.programadoMin ? ` (programado cada ${f.programadoMin})` : ''}
-      {f.amontonados > 0 &&
-        ` · ${f.amontonados} ${f.amontonados === 1 ? 'par de buses va' : 'pares de buses van'} amontonados`}
+    <Avance
+      avance={v.avance ? Math.min(1, v.avance.metro / total) : null}
+      puntos={v.paradas.map((p) => ({
+        clave: p.id,
+        lugar: Math.min(1, p.metroEnLinea / total),
+        estado: estadoEnElCamino(v, p, siguiente),
+      }))}
+    />
+  );
+};
+
+/// Las líneas de los recorridos que se ven, pedidas una sola vez cada una.
+const useLineas = (viajes, salidas) => {
+  const [lineas, setLineas] = useState({});
+  const ids = [...new Set([...viajes, ...salidas].map((x) => x.linea.id))].sort().join(',');
+  useEffect(() => {
+    let vivo = true;
+    ids
+      .split(',')
+      .filter(Boolean)
+      .forEach((id) =>
+        transporteApi
+          .linea(id)
+          .then((l) => vivo && setLineas((x) => ({ ...x, [id]: l })))
+          // Sin el trazo el tablero sirve igual: quedan los buses y la lista.
+          .catch(() => {}),
+      );
+    return () => {
+      vivo = false;
+    };
+  }, [ids]);
+  return lineas;
+};
+
+/// Una salida que todavía no abrió viaje: a qué hora, qué bus y qué recorrido.
+const SalidaPorVenir = ({ s, sinConductor, onPoner }) => (
+  <Box
+    sx={{
+      display: 'flex',
+      alignItems: 'center',
+      gap: 1.5,
+      py: 1,
+      borderBottom: 1,
+      borderColor: 'divider',
+    }}
+  >
+    <Typography sx={{ fontWeight: 700, minWidth: 84, whiteSpace: 'nowrap' }}>
+      {hora(s.inicio)}
     </Typography>
+    <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+      <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{s.vehiculo}</Typography>
+      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+        {s.linea.nombre} · {s.variante.nombre}
+      </Typography>
+      {sinConductor && (
+        <Button size="small" onClick={onPoner} sx={{ ml: -0.5 }}>
+          Falta conductor: ponerlo
+        </Button>
+      )}
+    </Box>
+  </Box>
+);
+
+/// Quiénes avisaron que hoy no van. La escuela lo ve y, si el aviso no era cierto, lo anula.
+const HoyNoVan = ({ ausentes, onAnular }) => {
+  const navigate = useNavigate();
+  const [error, setError] = useState('');
+  if (!ausentes?.length) return null;
+  const anular = async (id) => {
+    setError('');
+    try {
+      await onAnular(id);
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  return (
+    <>
+      <Subtitulo>
+        {ausentes.length === 1 ? 'Hoy no va 1' : `Hoy no van ${ausentes.length}`}
+      </Subtitulo>
+      {error && <Alert severity="error">{error}</Alert>}
+      {ausentes.map((a) => (
+        <Box
+          key={a.id}
+          sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', columnGap: 1.5, py: 0.75 }}
+        >
+          <Cara persona={a} />
+          <Box sx={{ flexGrow: 1, flexBasis: 160, minWidth: 0 }}>
+            <Link
+              component="button"
+              type="button"
+              onClick={() => navigate(`/transporte/pasajeros/${a.id}`)}
+              sx={{ fontWeight: 600, textAlign: 'left' }}
+            >
+              {a.nombre}
+            </Link>
+            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+              {a.horarios.join(' · ')} ·{' '}
+              {a.por === 'familia' ? 'avisaron desde su enlace' : 'lo marcaron acá'}
+            </Typography>
+          </Box>
+          {a.seAnula && (
+            <Button size="small" onClick={() => anular(a.id)}>
+              Sí va: anular
+            </Button>
+          )}
+        </Box>
+      ))}
+    </>
+  );
+};
+
+/// Cada cuánto pasan los buses de un recorrido, medido en su primera parada.
+const Frecuencias = ({ frecuencias, viajes }) =>
+  frecuencias
+    .filter((f) => f.intervalos.length > 0 && f.promedioMin != null)
+    .map((f) => (
+      <Typography
+        key={f.varianteId}
+        variant="body2"
+        color={f.amontonados ? 'warning.main' : 'text.secondary'}
+        sx={{ mt: 1 }}
+      >
+        {viajes.find((v) => v.variante.id === f.varianteId)?.linea.nombre}: pasan cada{' '}
+        {f.promedioMin} min
+        {f.programadoMin ? ` (programado cada ${f.programadoMin})` : ''}
+        {f.amontonados > 0 &&
+          ` · ${f.amontonados} ${f.amontonados === 1 ? 'par de buses va' : 'pares de buses van'} amontonados`}
+      </Typography>
+    ));
+
+/// Un bus abierto: quién lo maneja, sus paradas con los minutos y quién sube en cada una.
+const DetalleBus = ({ v, problema, configura, parada, onParada, onVolver, onConductor }) => {
+  const navigate = useNavigate();
+  const siguiente = siguienteDe(v);
+  const cambiar = configura && !['terminado', 'sin_datos'].includes(v.estado);
+  return (
+    <>
+      <Volver onClick={onVolver} />
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, mb: 1.5 }}>
+        <Vehiculo ancho={92} />
+        <Box sx={{ minWidth: 0 }}>
+          <Typography
+            variant="h6"
+            component="h1"
+            sx={{ fontWeight: 700, lineHeight: 1.2, overflowWrap: 'anywhere' }}
+          >
+            {v.vehiculo}
+          </Typography>
+          {/* El conductor no recibe nombres: «Sin conductor» en su propio bus sería mentira. */}
+          {configura && (
+            <Typography sx={{ color: v.conductor ? 'text.primary' : 'warning.main' }}>
+              {v.conductor ?? 'Sin conductor'}
+            </Typography>
+          )}
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            {v.linea.nombre} · {v.variante.nombre} · {hora(v.inicio)} a {hora(v.fin)}
+          </Typography>
+        </Box>
+      </Box>
+      {problema && problema !== 'conductor' && (
+        <Alert severity="warning" sx={{ mb: 1.5 }}>
+          {PROBLEMAS[problema].frase(v.vehiculo)}.
+        </Alert>
+      )}
+      <Paradas
+        elegida={parada}
+        onElegir={onParada}
+        items={v.paradas.map((p) => {
+          const estado = estadoEnElCamino(v, p, siguiente);
+          let detalle = 'Todavía no sale';
+          if (estado === 'fallo') detalle = 'Pasó sin detenerse';
+          else if (estado === 'hecha') detalle = 'Ya pasó';
+          else if (p.minutos === 0) detalle = 'Llegando';
+          else if (p.minutos != null) detalle = `En ${p.minutos} min`;
+          else if (v.avance) detalle = 'Más adelante';
+          return {
+            clave: p.id,
+            titulo: p.nombre,
+            detalle,
+            estado,
+            derecha: <Caras gente={p.suben} />,
+            dentro: p.suben.length > 0 && (
+              <>
+                {p.suben.map((g) => (
+                  <Button
+                    key={g.id}
+                    color="inherit"
+                    onClick={() => navigate(`/transporte/pasajeros/${g.id}`)}
+                    sx={{ display: 'flex', gap: 1, textAlign: 'left', textTransform: 'none' }}
+                  >
+                    <Cara persona={g} lado={30} />
+                    {g.nombre}
+                  </Button>
+                ))}
+              </>
+            ),
+          };
+        })}
+      />
+      <Box sx={{ display: 'grid', gap: 1, mt: 2 }}>
+        {cambiar && (
+          <Button
+            size="large"
+            variant={problema === 'conductor' ? 'contained' : 'outlined'}
+            onClick={onConductor}
+          >
+            {v.conductor ? 'Cambiar conductor' : 'Poner conductor'}
+          </Button>
+        )}
+        <Button
+          size="large"
+          variant={problema && problema !== 'conductor' ? 'contained' : 'text'}
+          onClick={() => navigate(`/transporte/viajes/${v.id}`)}
+        >
+          Ver todo el viaje
+        </Button>
+      </Box>
+    </>
   );
 };
 
 const Hoy = ({ perfil, primerosPasos }) => {
-  const { classes, cx } = useStyles();
   const navigate = useNavigate();
   const [datos, setDatos] = useState(null);
   const [error, setError] = useState('');
+  // El bus abierto va en la dirección: así el botón de atrás del teléfono vuelve a la lista.
+  const [busqueda, setBusqueda] = useSearchParams();
+  // La parada tocada vale mientras se mira lo mismo: al volver atrás no queda una elegida de antes.
+  const [tocada, setTocada] = useState({});
+  const [cambiando, setCambiando] = useState(null); // { bus, conductores }
+  const [errorConductor, setErrorConductor] = useState('');
+  const { posiciones, devices } = usePosiciones();
 
+  const cargar = useCallback(async () => {
+    try {
+      setDatos(await transporteApi.hoy());
+      setError('');
+    } catch (e) {
+      setError(e.message);
+    }
+  }, []);
   useEffect(() => {
-    let vivo = true;
-    const cargar = async () => {
-      try {
-        const r = await transporteApi.hoy();
-        if (vivo) {
-          setDatos(r);
-          setError('');
-        }
-      } catch (e) {
-        if (vivo) setError(e.message);
-      }
-    };
     cargar();
     const t = setInterval(cargar, REFRESCO_MS);
-    return () => {
-      vivo = false;
-      clearInterval(t);
-    };
-  }, [perfil?.clienteElegido?.id]);
+    return () => clearInterval(t);
+  }, [cargar]);
 
-  if (!datos && !error) return <LinearProgress />;
-  if (error)
+  const viajes = useMemo(() => datos?.viajes ?? [], [datos]);
+  const pendientes = useMemo(() => datos?.pendientes ?? [], [datos]);
+  // La próxima de otro día, solo cuando hoy ya no anda nadie: con buses en la calle no hace falta.
+  const andan = viajes.some((v) => ['programado', 'en_curso'].includes(v.estado));
+  const porVenir = pendientes.length || andan || !datos?.proxima ? pendientes : [datos.proxima];
+  const lineas = useLineas(viajes, porVenir);
+
+  const abierto = viajes.find((v) => v.id === busqueda.get('bus')) ?? null;
+  const vista = abierto?.id ?? 'todos';
+  const parada = tocada.vista === vista ? tocada.id : null;
+  const setParada = (id) => setTocada({ vista, id });
+  const abrir = (id) => setBusqueda({ bus: id });
+  const volver = () => setBusqueda({});
+
+  const variantes = [
+    ...new Map((abierto ? [abierto] : [...viajes, ...porVenir]).map((x) => [x.variante.id, x])),
+  ].map(([id, x]) => lineas[x.linea.id]?.variantes.find((v) => v.id === id));
+  const listas = variantes.filter(Boolean);
+  const claveLineas = listas.map((v) => v.id).join();
+  // Un arreglo nuevo en cada posición haría redibujar la línea en el mapa sin que cambie.
+  const trazos = useMemo(
+    () =>
+      listas.map((v) => ({
+        clave: v.id,
+        puntos: v.geometria.map(([lat, lon]) => [lon, lat]),
+      })),
+    // eslint-disable-next-line @eslint-react/exhaustive-deps
+    [claveLineas],
+  );
+
+  if (!datos && !error) return <Espera sx={{ p: 2 }} />;
+  if (!datos)
     return (
       <Alert severity="error" sx={{ m: 2 }}>
         {error}
       </Alert>
     );
 
-  // Sin viajes hoy, la pantalla sigue siendo la de los primeros pasos: es lo que dice qué
-  // falta armar. Con viajes, las tiras.
-  if (datos.viajes.length === 0) return primerosPasos;
+  // El viaje se abre recién a la hora de salida: sin viajes no quiere decir que falte armar algo.
+  // Los primeros pasos salen solo si todavía no hay recorrido con horario.
+  const prep = datos.preparacion;
+  const armado = !prep || (prep.recorridos > 0 && prep.horarios > 0);
+  if (viajes.length === 0 && !armado) return primerosPasos(prep);
 
-  // Una tira por variante; los buses de esa variante encima.
-  const porVariante = new Map();
-  for (const v of datos.viajes) {
-    const clave = v.variante.id;
-    const grupo = porVariante.get(clave) ?? {
-      linea: v.linea,
-      variante: v.variante,
-      paradas: v.paradas,
-      viajes: [],
+  const usaConductores = perfil.configura && datos.conductores > 0;
+  const conProblema = viajes
+    .map((v) => ({ v, problema: problemaDe(v, usaConductores) }))
+    .sort(
+      (a, b) =>
+        ((URGENCIA.indexOf(a.problema) + 100) % 100) - ((URGENCIA.indexOf(b.problema) + 100) % 100),
+    );
+  const atencion = conProblema.filter((x) => x.problema);
+  const enCalle = conProblema.filter((x) => !x.problema && x.v.estado === 'en_curso');
+  const terminados = conProblema.filter(
+    (x) => !x.problema && ['terminado', 'sin_datos'].includes(x.v.estado),
+  );
+  const porSalir = conProblema.filter(
+    (x) => !atencion.includes(x) && !enCalle.includes(x) && !terminados.includes(x),
+  );
+
+  let frase;
+  if (atencion.length === 1) {
+    frase = PROBLEMAS[atencion[0].problema].frase(atencion[0].v.vehiculo);
+  } else if (atencion.length) frase = `${atencion.length} buses necesitan ayuda`;
+  else if (enCalle.length === 1) frase = `${enCalle[0].v.vehiculo} va bien`;
+  else if (enCalle.length) frase = `Los ${enCalle.length} buses van bien`;
+  else if (porSalir.length || pendientes.length) frase = 'Todavía no sale ningún bus';
+  else if (terminados.length) frase = 'Por hoy ya terminaron';
+  else frase = 'Hoy no hay salidas';
+
+  const anular = async (pasajeroId) => {
+    await transporteApi.cambiarAusencia(pasajeroId, {
+      fecha: datos.fecha,
+      turnoId: null,
+      noVa: false,
+    });
+    await cargar();
+  };
+
+  // Quién maneja se guarda en los horarios del bus: se piden recién al tocar.
+  const cambiarConductor = async (deviceId, nombre, turnoId) => {
+    setErrorConductor('');
+    try {
+      const [turnos, p] = await Promise.all([transporteApi.turnos(), rutasApi.perfil()]);
+      const delBus = turnos.filter((t) => t.traccarDeviceId === deviceId);
+      setCambiando({
+        // Primero el del viaje que se está mirando: de ahí sale quién viene marcado.
+        bus: {
+          nombre,
+          turnos: delBus.sort((a, b) => (b.id === turnoId) - (a.id === turnoId)),
+        },
+        conductores: p.conductores.filter((c) => c.rol !== 'encargado'),
+      });
+    } catch (e) {
+      setErrorConductor(e.message);
+    }
+  };
+  const ponerConductor = (x) => cambiarConductor(x.traccarDeviceId, x.vehiculo, x.turnoId);
+
+  const tarjeta = ({ v, problema }, i) => {
+    const sigue = siguienteDe(v);
+    const primera = i === 0;
+    let acciones = null;
+    if (problema === 'conductor') {
+      acciones = (
+        <Button
+          fullWidth
+          variant={primera ? 'contained' : 'outlined'}
+          onClick={() => ponerConductor(v)}
+        >
+          Poner conductor
+        </Button>
+      );
+    } else if (problema) {
+      acciones = (
+        <Button
+          fullWidth
+          variant={primera ? 'contained' : 'outlined'}
+          onClick={() => navigate(`/transporte/viajes/${v.id}`)}
+        >
+          Ver qué pasó
+        </Button>
+      );
+    }
+    let estado = 'Va bien';
+    if (problema) estado = PROBLEMAS[problema].corto;
+    else if (v.estado === 'programado') estado = `Sale a las ${hora(v.inicio)}`;
+    return (
+      <TarjetaVehiculo
+        key={v.id}
+        tipo="bus"
+        nombre={v.vehiculo}
+        tono={problema ? 'atencion' : v.estado === 'programado' ? 'gris' : 'ok'}
+        estado={estado}
+        grande={
+          sigue &&
+          (sigue.minutos === 0
+            ? { numero: '', unidad: 'Llegando' }
+            : { numero: sigue.minutos, unidad: 'min' })
+        }
+        tira={<TiraDeParadas v={v} />}
+        pie={sigue ? `Sigue: ${sigue.nombre}` : v.linea.nombre}
+        lineas={
+          v.desviosAbiertos > 0
+            ? [
+                v.desviosAbiertos === 1
+                  ? 'Tiene 1 desvío por revisar.'
+                  : `Tiene ${v.desviosAbiertos} desvíos por revisar.`,
+              ]
+            : []
+        }
+        onAbrir={() => abrir(v.id)}
+        acciones={acciones}
+      />
+    );
+  };
+
+  // Una posición por bus, aunque hoy haga varios viajes: la del viaje en curso.
+  const porBus = new Map();
+  [...viajes].reverse().forEach((v) => porBus.set(v.traccarDeviceId, { v }));
+  viajes
+    .filter((v) => v.estado === 'en_curso')
+    .forEach((v) => porBus.set(v.traccarDeviceId, { v }));
+  porVenir.forEach((s) => {
+    if (!porBus.has(s.traccarDeviceId)) porBus.set(s.traccarDeviceId, { s });
+  });
+  const vehiculos = [...porBus]
+    .filter(([id]) => !abierto || id === abierto.traccarDeviceId)
+    .map(([id, { v, s }]) => {
+      const viva = posiciones[id];
+      const lat = viva?.latitude ?? v?.ultimaPosicion?.lat;
+      const lon = viva?.longitude ?? v?.ultimaPosicion?.lon;
+      return {
+        clave: v?.id ?? s.turnoId,
+        nombre: v?.vehiculo ?? s.vehiculo,
+        lat,
+        lon,
+        rumbo: viva?.course,
+        ...imagenDe(devices[id], 'bus'),
+        pideAyuda: Boolean(v && problemaDe(v, usaConductores)),
+      };
+    })
+    .filter((x) => x.lat != null && x.lon != null);
+
+  const donde = new Map(
+    listas.flatMap((l) =>
+      l.paradas.map((p) => [p.id, { lat: Number(p.latitud), lon: Number(p.longitud) }]),
+    ),
+  );
+  const sigueAbierto = abierto && siguienteDe(abierto);
+  const paradas = abierto
+    ? abierto.paradas
+        .filter((p) => donde.has(p.id))
+        .map((p) => ({
+          clave: p.id,
+          nombre: p.nombre,
+          estado: estadoEnElCamino(abierto, p, sigueAbierto),
+          ...donde.get(p.id),
+        }))
+    : listas.flatMap((l) =>
+        l.paradas.map((p) => ({
+          clave: p.id,
+          nombre: p.nombre,
+          estado: 'pendiente',
+          ...donde.get(p.id),
+        })),
+      );
+
+  // Qué se encuadra: la parada tocada; si no, el bus abierto con la que le sigue; si no, todo.
+  const punto = (x) => [x.lon, x.lat];
+  let encuadre;
+  const elegidaEn = parada && donde.get(parada);
+  if (elegidaEn) {
+    const { lat, lon } = elegidaEn;
+    encuadre = {
+      clave: `p-${parada}`,
+      puntos: [
+        [lon - 0.004, lat - 0.003],
+        [lon + 0.004, lat + 0.003],
+      ],
     };
-    grupo.viajes.push(v);
-    porVariante.set(clave, grupo);
+  } else if (abierto && vehiculos.length) {
+    encuadre = {
+      clave: `b-${abierto.id}-${donde.size > 0}`,
+      puntos: [
+        ...vehiculos.map(punto),
+        ...(donde.has(sigueAbierto?.id) ? [punto(donde.get(sigueAbierto.id))] : []),
+      ],
+    };
+  } else {
+    encuadre = {
+      clave: `t-${claveLineas}`,
+      puntos: [...trazos.flatMap((t) => t.puntos), ...vehiculos.map(punto)],
+    };
   }
 
-  const pct = (metro, total) =>
-    `${Math.min(100, Math.max(0, (metro / Math.max(1, total)) * 100))}%`;
+  const vueltas = (datos.vueltas ?? []).filter((b) => b.programadas > 1);
+  const sinConductor = (s) => usaConductores && !s.conductorUserId;
 
   return (
-    <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 1280 }}>
-      <Stack
-        direction="row"
-        alignItems="baseline"
-        justifyContent="space-between"
-        useFlexGap
-        flexWrap="wrap"
-        columnGap={2}
-        sx={{ mb: 1 }}
+    <>
+      <Tablero
+        vehiculos={vehiculos}
+        elegido={abierto?.id}
+        onElegir={(clave) => viajes.some((v) => v.id === clave) && abrir(clave)}
+        lineas={trazos}
+        paradas={paradas}
+        paradaElegida={parada}
+        onElegirParada={setParada}
+        encuadre={encuadre}
+        vista={vista}
       >
-        <Typography variant="h5" component="h1" fontWeight={600}>
-          Hoy
-        </Typography>
-        <Typography variant="caption" color="text.secondary">
-          Actualizado {hora(datos.ahora)} · cada 15 s
-        </Typography>
-      </Stack>
-      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 2 }}>
-        {['en_ruta', 'atrasado', 'desviado', 'sin_datos'].map((s) => (
-          <Stack key={s} direction="row" spacing={0.5} alignItems="center">
-            <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: COLOR[s] }} />
-            <Typography variant="caption" color="text.secondary">
-              {TEXTO[s]}
-            </Typography>
-          </Stack>
-        ))}
-      </Stack>
+        {(error || errorConductor) && (
+          <Alert severity="error" sx={{ mb: 2 }}>
+            {error || errorConductor}
+          </Alert>
+        )}
+        {abierto ? (
+          <DetalleBus
+            v={abierto}
+            problema={problemaDe(abierto, usaConductores)}
+            configura={perfil.configura}
+            parada={parada}
+            onParada={setParada}
+            onVolver={volver}
+            onConductor={() => ponerConductor(abierto)}
+          />
+        ) : (
+          <>
+            <Frase>{frase}</Frase>
+            {[...atencion, ...enCalle, ...porSalir].map(tarjeta)}
 
-      <Stack spacing={2}>
-        {[...porVariante.values()].map((g) => (
-          <Paper key={g.variante.id} variant="outlined">
-            <Stack
-              direction="row"
-              alignItems="center"
-              justifyContent="space-between"
-              useFlexGap
-              flexWrap="wrap"
-              columnGap={2}
-              sx={{ px: 1.5, pt: 1 }}
-            >
-              <Typography fontWeight={600}>
-                {g.linea.nombre}{' '}
-                <Typography component="span" color="text.secondary">
-                  · {g.variante.nombre}
-                </Typography>
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {g.viajes.length === 1 ? '1 bus' : `${g.viajes.length} buses`} ·{' '}
-                {(g.variante.metros / 1000).toFixed(1)} km
-              </Typography>
-            </Stack>
-
-            <div className={classes.tira}>
-              <div className={classes.riel} />
-              {g.paradas.map((p) => {
-                // La parada toma el estado del primer bus que ya la pasó: en una tira con
-                // varios buses, lo que importa es si alguien la saltó.
-                const resultados = g.viajes.map(
-                  (v) => v.paradas.find((x) => x.id === p.id)?.resultado,
-                );
-                const saltada = resultados.includes('paso_sin_detenerse');
-                const hecha = !saltada && resultados.includes('se_detuvo');
-                return (
-                  <Tooltip key={p.id} title={`${p.orden}. ${p.nombre}`} arrow>
-                    <div
-                      className={cx(
-                        classes.parada,
-                        p.terminal && classes.terminal,
-                        hecha && classes.paradaHecha,
-                        saltada && classes.paradaSaltada,
-                      )}
-                      style={{ left: pct(p.metroEnLinea, g.variante.metros) }}
-                    />
-                  </Tooltip>
-                );
-              })}
-              {g.paradas
-                .filter((p, i) => p.terminal || i === 0 || i === g.paradas.length - 1)
-                .map((p) => (
-                  <span
-                    key={`e-${p.id}`}
-                    className={cx(
-                      classes.etiqueta,
-                      p.id === g.paradas[0].id && classes.etiquetaInicio,
-                      p.id === g.paradas[g.paradas.length - 1].id && classes.etiquetaFin,
-                    )}
-                    style={{ left: pct(p.metroEnLinea, g.variante.metros) }}
-                  >
-                    {p.nombre}
-                  </span>
+            {porVenir.length > 0 && (
+              <>
+                <Subtitulo>
+                  {pendientes.length > 0
+                    ? 'Salen más tarde'
+                    : `Próxima salida · ${diaDe(datos.proxima)}`}
+                </Subtitulo>
+                {porVenir.map((s) => (
+                  <SalidaPorVenir
+                    key={s.turnoId}
+                    s={s}
+                    sinConductor={sinConductor(s)}
+                    onPoner={() => ponerConductor(s)}
+                  />
                 ))}
-              {g.viajes.map((v) => {
-                const metro =
-                  v.avance?.metro ?? (v.situacion === 'terminado' ? g.variante.metros : 0);
-                return (
-                  <Tooltip
+              </>
+            )}
+            {viajes.length === 0 && porVenir.length === 0 && (
+              <Typography>
+                {perfil.configura
+                  ? 'No hay salidas en los próximos 7 días. Revisá los días y la vigencia en «Horarios».'
+                  : 'Todavía no tenés buses asignados. Cuando tu encargado te ponga en un horario, lo vas a ver acá y en «Mi ruta».'}
+              </Typography>
+            )}
+
+            <HoyNoVan ausentes={datos.ausentes} onAnular={anular} />
+
+            {terminados.length > 0 && (
+              <>
+                <Subtitulo>
+                  {terminados.length === 1 ? 'Ya terminó 1' : `Ya terminaron ${terminados.length}`}
+                </Subtitulo>
+                {terminados.map(({ v }) => (
+                  <Button
                     key={v.id}
-                    arrow
-                    title={`${v.vehiculo} · ${TEXTO[v.situacion]} · ${hora(v.inicio)}–${hora(v.fin)}${v.avance ? ` · km ${(v.avance.metro / 1000).toFixed(1)}` : ''}${v.desviosAbiertos ? ` · ${v.desviosAbiertos} desvío(s)` : ''}`}
+                    fullWidth
+                    color="inherit"
+                    onClick={() => navigate(`/transporte/viajes/${v.id}`)}
+                    sx={{ justifyContent: 'space-between', textAlign: 'left', gap: 1 }}
                   >
-                    <Box
-                      className={classes.bus}
-                      sx={{
-                        bgcolor: COLOR[v.situacion],
-                        left: pct(metro, g.variante.metros),
-                        opacity: v.situacion === 'programado' ? 0.5 : 1,
-                      }}
-                      onClick={() => navigate(`/transporte/viajes/${v.id}`)}
-                      role="button"
-                      aria-label={`${v.vehiculo}: ${TEXTO[v.situacion]}`}
-                    >
-                      <DirectionsBusIcon />
-                    </Box>
-                  </Tooltip>
-                );
-              })}
-            </div>
+                    <span>{v.vehiculo}</span>
+                    <span>{v.estado === 'sin_datos' ? 'Sin señal' : hora(v.inicio)}</span>
+                  </Button>
+                ))}
+              </>
+            )}
 
-            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ px: 1.5, pb: 1.5 }}>
-              {g.viajes.map((v) => (
-                <Chip
-                  key={v.id}
-                  size="small"
-                  icon={<DirectionsBusIcon />}
-                  label={`${v.vehiculo} · ${TEXTO[v.situacion]}${v.aptitudNivel === 'insuficiente' ? ' (equipo)' : ''}`}
-                  onClick={() => navigate(`/transporte/viajes/${v.id}`)}
-                  sx={{ '& .MuiChip-icon': { color: COLOR[v.situacion] } }}
-                />
-              ))}
-            </Stack>
-            <FrecuenciaLinea
-              frecuencia={(datos.frecuencias ?? []).find((x) => x.varianteId === g.variante.id)}
-            />
-          </Paper>
-        ))}
-      </Stack>
-
-      {(datos.vueltas ?? []).length > 0 && (
-        <Paper variant="outlined" sx={{ mt: 2, p: 1.5 }}>
-          <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-            Vueltas de hoy por bus
-          </Typography>
-          <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-            {datos.vueltas.map((b) => (
-              <Chip
-                key={b.vehiculo}
-                size="small"
-                variant="outlined"
-                label={`${b.vehiculo}: ${b.hechas} de ${b.programadas}${b.sinDatos ? ` · ${b.sinDatos} sin datos` : ''}`}
-              />
-            ))}
-          </Stack>
-        </Paper>
-      )}
-    </Box>
+            {vueltas.length > 0 && (
+              <>
+                <Subtitulo>Vueltas de hoy</Subtitulo>
+                {vueltas.map((b) => (
+                  <Typography key={b.vehiculo} variant="body2" sx={{ py: 0.25 }}>
+                    {b.vehiculo}: {b.hechas} de {b.programadas}
+                    {b.sinDatos ? ` · ${b.sinDatos} sin señal` : ''}
+                  </Typography>
+                ))}
+              </>
+            )}
+            <Frecuencias frecuencias={datos.frecuencias ?? []} viajes={viajes} />
+            {perfil.configura && primerosPasos(prep, true)}
+          </>
+        )}
+      </Tablero>
+      <CambiarConductorDialog
+        bus={cambiando?.bus ?? null}
+        conductores={cambiando?.conductores ?? []}
+        onCerrar={() => setCambiando(null)}
+        onListo={cargar}
+      />
+    </>
   );
 };
 

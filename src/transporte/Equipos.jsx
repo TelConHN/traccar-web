@@ -9,7 +9,6 @@ import {
   Alert,
   Box,
   Chip,
-  LinearProgress,
   Table,
   TableBody,
   TableCell,
@@ -23,6 +22,7 @@ import {
 import { useEffectAsync } from '../reactHelper';
 import { APTITUD } from './ViajeDetalle';
 import transporteApi from './api';
+import Espera from '../servicios/Espera';
 
 const Equipos = ({ perfil }) => {
   const telefono = useMediaQuery((theme) => theme.breakpoints.down('md'));
@@ -39,15 +39,26 @@ const Equipos = ({ perfil }) => {
 
   return (
     <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 1280 }}>
-      <Typography variant="h5" component="h1" fontWeight={600}>
+      <Typography
+        variant="h5"
+        component="h1"
+        sx={{
+          fontWeight: 600,
+        }}
+      >
         Equipos GPS
       </Typography>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        Cada bus se mide todos los días con sus propias posiciones. Con reportes cada 30 s o menos
-        andando se evalúan desvíos y paradas; con 15 s o menos, también velocidad. Un equipo que
-        reporta menos seguido no se evalúa, y la pantalla lo dice en vez de inventar alertas.
+      <Typography
+        variant="body2"
+        sx={{
+          color: 'text.secondary',
+          mb: 2,
+        }}
+      >
+        Si el GPS de cada bus manda su posición con la frecuencia que hace falta para avisarte. Si
+        uno sale en naranja varios días seguidos, escribinos: hay que revisarlo.
       </Typography>
-      {!equipos && !error && <LinearProgress />}
+      {!equipos && !error && <Espera />}
       {error && <Alert severity="error">{error}</Alert>}
       {equipos && telefono && (
         <Stack spacing={1.5}>
@@ -55,14 +66,22 @@ const Equipos = ({ perfil }) => {
             <Paper key={e.traccarDeviceId} variant="outlined" sx={{ p: 1.5 }}>
               <Stack
                 direction="row"
-                justifyContent="space-between"
-                alignItems="center"
                 useFlexGap
-                flexWrap="wrap"
-                columnGap={1}
-                rowGap={0.5}
+                sx={{
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  columnGap: 1,
+                  rowGap: 0.5,
+                }}
               >
-                <Typography fontWeight={600}>{e.nombre}</Typography>
+                <Typography
+                  sx={{
+                    fontWeight: 600,
+                  }}
+                >
+                  {e.nombre}
+                </Typography>
                 {e.aptitud && (
                   <Chip
                     size="small"
@@ -71,9 +90,15 @@ const Equipos = ({ perfil }) => {
                   />
                 )}
               </Stack>
-              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+              <Typography
+                variant="body2"
+                sx={{
+                  color: 'text.secondary',
+                  mt: 0.5,
+                }}
+              >
                 {e.aptitud
-                  ? `Reporta cada ${e.aptitud.medianaSeg} s · p90 ${e.aptitud.p90Seg} s · ${e.aptitud.posiciones} posiciones · ${e.turnos} ${e.turnos === 1 ? 'horario' : 'horarios'}`
+                  ? `Reporta cada ${e.aptitud.medianaSeg} s · ${e.turnos} ${e.turnos === 1 ? 'horario' : 'horarios'}`
                   : `Todavía sin medir (se mide al correr un horario) · ${e.turnos} ${e.turnos === 1 ? 'horario' : 'horarios'}`}
               </Typography>
             </Paper>
@@ -85,10 +110,8 @@ const Equipos = ({ perfil }) => {
           <TableHead>
             <TableRow>
               <TableCell>Bus</TableCell>
-              <TableCell>Aptitud hoy</TableCell>
-              <TableCell align="right">Cada</TableCell>
-              <TableCell align="right">p90</TableCell>
-              <TableCell align="right">Posiciones</TableCell>
+              <TableCell>¿Funciona bien?</TableCell>
+              <TableCell align="right">Manda su posición cada</TableCell>
               <TableCell align="right">Horarios</TableCell>
             </TableRow>
           </TableHead>
@@ -104,25 +127,23 @@ const Equipos = ({ perfil }) => {
                       label={APTITUD[e.aptitud.nivel]?.texto ?? e.aptitud.nivel}
                     />
                   ) : (
-                    <Typography variant="caption" color="text.secondary">
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: 'text.secondary',
+                      }}
+                    >
                       Todavía sin medir (se mide al correr un horario)
                     </Typography>
                   )}
                 </TableCell>
                 <TableCell align="right">{e.aptitud ? `${e.aptitud.medianaSeg} s` : '—'}</TableCell>
-                <TableCell align="right">{e.aptitud ? `${e.aptitud.p90Seg} s` : '—'}</TableCell>
-                <TableCell align="right">{e.aptitud?.posiciones ?? '—'}</TableCell>
                 <TableCell align="right">{e.turnos}</TableCell>
               </TableRow>
             ))}
           </TableBody>
         </Table>
       )}
-      <Alert severity="info" sx={{ mt: 2 }}>
-        El intervalo que se le pidió a cada equipo y si lo aplicó se ve en el panel de TelConHN
-        (Configuración → Intervalo de equipos). Si un bus sale «insuficiente» varios días, es un
-        equipo a revisar.
-      </Alert>
     </Box>
   );
 };

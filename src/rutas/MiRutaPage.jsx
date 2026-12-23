@@ -7,10 +7,11 @@
 // La posición del vehículo **no se pide**: llega sola por el WebSocket que la aplicación ya
 // mantiene abierto y que deja cada posición en el estado compartido. Abrir una segunda vía
 // para el mismo dato sería pagarlo dos veces.
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { useSelector } from 'react-redux';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { makeStyles } from 'tss-react/mui';
+import { alpha } from '@mui/material/styles';
 import {
   Card,
   CardContent,
@@ -18,7 +19,6 @@ import {
   Button,
   Stack,
   List,
-  ListItem,
   ListItemAvatar,
   ListItemText,
   Avatar,
@@ -42,14 +42,17 @@ import DirectionsIcon from '@mui/icons-material/Directions';
 import BackIcon from '../common/components/BackIcon';
 import MapView from '../map/core/MapView';
 import MapRouteCoordinates from '../map/MapRouteCoordinates';
-import MapMarkers from '../map/MapMarkers';
 import MapPositionMarkers from '../map/MapPositionMarkers';
 import MapCamera from '../map/MapCamera';
 import BottomMenu from '../common/components/BottomMenu';
 import { useEffectAsync } from '../reactHelper';
 import MisTurnos from '../transporte/MisTurnos';
 import rutasApi from './api';
+import ParadasEnMapa from './ParadasEnMapa';
+import { Estado, LineaParadas, Tira, estadoParada, MARGEN_MAPA } from './visual';
 import { useConfirmar } from '../servicios/Confirmar';
+import { Grande } from '../servicios/panel';
+import { AMARILLO } from '../servicios/colores';
 
 const useStyles = makeStyles()((theme) => ({
   // height y flexGrow a la vez: esta pantalla es hija directa del contenido de la aplicacion
@@ -88,10 +91,9 @@ const useStyles = makeStyles()((theme) => ({
     },
   },
   panel: { flexGrow: 1, minHeight: 0, overflow: 'auto', padding: theme.spacing(2) },
-  siguiente: { backgroundColor: theme.palette.action.hover },
-  numero: { width: 28, height: 28, fontSize: '0.78rem', fontWeight: 600 },
-  hecho: { textDecoration: 'line-through', color: theme.palette.text.disabled },
-  barra: { height: 8, borderRadius: 4 },
+  // El mismo amarillo suave de «Vas para acá» en «Ahora»: lo que hay que mirar manejando.
+  siguiente: { backgroundColor: alpha(AMARILLO, 0.2) },
+  numero: { width: 28, height: 28, fontSize: '0.75rem', fontWeight: 600 },
 }));
 
 const hora = (iso) =>
@@ -114,10 +116,26 @@ const ETIQUETA = {
 
 const HECHAS = ['entregado', 'no_entregado', 'visitada'];
 
+// «Tu ruta sale a las 6:12» ya no sirve cuando esa ruta terminó o ya salió.
+const AVISOS_DE_SALIDA = ['proxima_ruta', 'ruta_asignada'];
+const avisoVigente = (aviso, rutas) => {
+  if (!aviso.jornadaId) return true;
+  const ruta = rutas.find((r) => r.id === aviso.jornadaId);
+  // Con la ruta cerrada ya no puede marcar nada: pedírselo solo confunde.
+  if (aviso.tipo === 'salio_sin_marcar') return Boolean(ruta);
+  if (!AVISOS_DE_SALIDA.includes(aviso.tipo)) return true;
+  return Boolean(ruta) && (!ruta.salida || new Date(ruta.salida) > new Date());
+};
+
 // Los motivos que de verdad pasan en un reparto. Elegir de una lista se hace con una mano y
 // dentro de un carro; escribir, no. «Otro» queda para lo que no entre acá, y ahí sí se pide
 // el detalle: una entrega fallida sin explicación obliga a llamar al conductor, que es
 // justamente lo que este módulo viene a evitar.
+// Cuánto espera una marca antes de salir: lo justo para darse cuenta de que se tocó el botón
+// equivocado. Lo que se manda ya no se borra —queda en el registro y le llega al encargado—, así
+// que el «deshacer» es no mandarlo todavía, como el «deshacer envío» del correo.
+const ESPERA_MS = 6000;
+
 const MOTIVOS = [
   'Nadie recibió',
   'Local cerrado',
@@ -128,7 +146,7 @@ const MOTIVOS = [
 ];
 
 const MiRutaPage = () => {
-  const { classes, cx } = useStyles();
+  const { classes } = useStyles();
   const [confirmar, dialogoConfirmar] = useConfirmar();
   const escritorio = useMediaQuery((theme) => theme.breakpoints.up('md'));
 
@@ -171,10 +189,10 @@ const MiRutaPage = () => {
       if (!previa) {
         const [perfil, suyos] = await Promise.all([
           rutasApi.perfil(),
-          rutasApi.notificaciones({ soloNoLeidas: true, limite: 5 }).catch(() => ({ items: [] })),
+          rutasApi.notificaciones({ soloNoLeidas: true, limite: 20 }).catch(() => ({ items: [] })),
         ]);
-        setAvisos(suyos.items);
         const lista = perfil.jornadas ?? [];
+        setAvisos(suyos.items.filter((a) => avisoVigente(a, lista)).slice(0, 5));
         setMias(lista);
         // Se respeta la que el conductor tocó, mientras siga en su lista; si no, la que le
         // toca ahora. Así marcar una entrega no lo devuelve a otra ruta.
@@ -228,6 +246,68 @@ const MiRutaPage = () => {
     }
   }, [jornadaId, posicion?.fixTime, datos]);
 
+  // La marca que todavía no salió: { paradaId, tipo, nota, nombre }. En pantalla ya cuenta como
+  // hecha —la siguiente parada aparece al instante—, pero se puede deshacer hasta que sale.
+  const [pendiente, setPendiente] = useState(null);
+  // Quien maneja un bus y no tiene reparto ve su recorrido en el mapa: antes salía el mapamundi.
+  const [recorridoBus, setRecorridoBus] = useState(null);
+  // La parada que tocó para ver dónde es. Mientras la mira, la cámara deja de seguir al vehículo.
+  const mapaRef = useRef(null);
+  const [paradaVista, setParadaVista] = useState(null);
+  const verParada = (clave) => {
+    setParadaVista(clave);
+    if (clave) mapaRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
+  const pendienteRef = useRef(null);
+  const temporizadorRef = useRef(null);
+  const jornadaRef = useRef(jornadaId);
+  jornadaRef.current = jornadaId;
+
+  const enviarPendiente = useCallback(async () => {
+    const m = pendienteRef.current;
+    clearTimeout(temporizadorRef.current);
+    if (!m) return;
+    pendienteRef.current = null;
+    try {
+      await rutasApi.marcarParada(m.jornadaId, m.paradaId, { tipo: m.tipo, nota: m.nota ?? null });
+      setError('');
+    } catch (e) {
+      // Dicho con el nombre: para cuando llega la respuesta, en pantalla ya está la siguiente.
+      setError(`«${m.nombre}»: ${e.message}`);
+    } finally {
+      setPendiente((actual) => (actual === m ? null : actual));
+      if (jornadaRef.current === m.jornadaId) await cargar();
+    }
+  }, [cargar]);
+
+  const marcarConEspera = async (parada, tipo, nota) => {
+    // Una nueva marca no espera detrás de la anterior: la anterior sale ya.
+    if (pendienteRef.current) await enviarPendiente();
+    const m = { jornadaId, paradaId: parada.id, tipo, nota, nombre: parada.punto.nombre };
+    pendienteRef.current = m;
+    setPendiente(m);
+    temporizadorRef.current = setTimeout(enviarPendiente, ESPERA_MS);
+  };
+
+  const deshacer = () => {
+    clearTimeout(temporizadorRef.current);
+    pendienteRef.current = null;
+    setPendiente(null);
+  };
+
+  // Si cierra la aplicación o se va de la pantalla, lo que tocó se manda igual: deshacer es
+  // para arrepentirse, no para perder entregas.
+  useEffect(() => {
+    const alOcultar = () => {
+      if (document.visibilityState === 'hidden') enviarPendiente();
+    };
+    document.addEventListener('visibilitychange', alOcultar);
+    return () => {
+      document.removeEventListener('visibilitychange', alOcultar);
+      enviarPendiente();
+    };
+  }, [enviarPendiente]);
+
   const marcar = async (paradaId, tipo, nota) => {
     setEnviando(true);
     try {
@@ -262,45 +342,66 @@ const MiRutaPage = () => {
   const siguienteRuta = indiceRuta >= 0 ? (mias[indiceRuta + 1] ?? null) : null;
   const despachada = jornada?.estado === 'despachada';
 
-  const paradas = datos?.paradas ?? [];
-  const indiceSiguiente = paradas.findIndex((p) => !HECHAS.includes(p.estado));
+  const paradas = (datos?.paradas ?? []).map((p) =>
+    pendiente && p.id === pendiente.paradaId
+      ? { ...p, estado: pendiente.tipo, motivo: pendiente.nota ?? p.motivo, sinConfirmar: false }
+      : p,
+  );
+  // La primera es la salida: de ahí se sale, no se le entrega nada.
+  const indiceSiguiente = paradas.findIndex((p, i) => i > 0 && !HECHAS.includes(p.estado));
+  const entregas = Math.max(0, paradas.length - 1);
+  // Las que quedaron atrás sin decir qué pasó. La que tiene delante ya se le pregunta arriba.
+  const sinDecir = paradas.filter((p, i) => p.sinConfirmar && i !== indiceSiguiente).length;
+  // «Saliste de X sin marcar» se va solo en cuanto X queda marcada.
+  const avisosVisibles = avisos.filter(
+    (a) =>
+      a.tipo !== 'salio_sin_marcar' ||
+      !paradas.some(
+        (p) => p.id === a.paradaId && (p.estado === 'entregado' || p.estado === 'no_entregado'),
+      ),
+  );
   const siguiente = indiceSiguiente >= 0 ? paradas[indiceSiguiente] : null;
-  const hechas = paradas.filter((p) => HECHAS.includes(p.estado)).length;
+  const hechas = paradas.filter((p, i) => i > 0 && HECHAS.includes(p.estado)).length;
   const restante = (avance?.restante?.coordenadas ?? []).map((c) => [c.longitud, c.latitud]);
 
   // Las paradas hechas se apagan y la siguiente va marcada en otro color: en un teléfono,
   // dentro de un carro en movimiento, el color es lo único que se lee de un vistazo.
-  const marcadores = paradas.map((p, i) => {
-    let imagen = 'default-info';
-    if (HECHAS.includes(p.estado)) imagen = 'default-neutral';
-    else if (i === indiceSiguiente) imagen = 'default-error';
-    return {
-      latitude: p.punto.latitud,
-      longitude: p.punto.longitud,
-      image: imagen,
-      title: String(i + 1),
-    };
-  });
+  const paradasMapa = paradas.map((p, i) => ({
+    clave: p.id,
+    numero: i,
+    nombre: p.punto.nombre,
+    estado: i === indiceSiguiente ? 'siguiente' : estadoParada(p.estado),
+    detalle: `${(ETIQUETA[p.estado] ?? { texto: p.estado }).texto} · ${hora(p.horaLlegada ?? p.horaEstimada)}`,
+    latitud: p.punto.latitud,
+    longitud: p.punto.longitud,
+  }));
+  const vista = paradasMapa.some((p) => p.clave === paradaVista) ? paradaVista : null;
 
   return (
     <div className={classes.contenedor}>
-      <div className={classes.mapa}>
+      <div className={classes.mapa} ref={mapaRef}>
         <MapView>
           {/* El plan completo va tenue, de fondo; lo que falta por recorrer va marcado
               encima. Es la misma lectura de un navegador: el trazo fuerte es tu camino. */}
-          <MapRouteCoordinates name="Plan" coordinates={trazo} />
+          <MapRouteCoordinates
+            name="Plan"
+            coordinates={jornada ? trazo : (recorridoBus ?? trazo)}
+          />
           <MapRouteCoordinates name="Falta" coordinates={restante} />
-          <MapMarkers markers={marcadores} showTitles />
+          <ParadasEnMapa paradas={paradasMapa} elegida={vista} onElegir={verParada} />
           {/* El vehículo, con el mismo ícono y color que en el mapa principal de Traccar. */}
           <MapPositionMarkers positions={posicion ? [posicion] : []} titleField="name" />
         </MapView>
         {/* La cámara sigue al vehículo: el conductor no tiene que buscarse en el mapa. Sin
             posición todavía, encuadra la ruta completa. */}
-        <MapCamera
-          {...(posicion
-            ? { latitude: posicion.latitude, longitude: posicion.longitude }
-            : { coordinates: trazo })}
-        />
+        {!vista && (
+          <MapCamera
+            padding={MARGEN_MAPA}
+            {...(posicion
+              ? { latitude: posicion.latitude, longitude: posicion.longitude }
+              : { coordinates: jornada ? trazo : (recorridoBus ?? trazo) })}
+          />
+        )}
       </div>
 
       <Dialog open={motivo !== null} onClose={() => setMotivo(null)} fullWidth maxWidth="xs">
@@ -308,12 +409,21 @@ const MiRutaPage = () => {
         <DialogContent dividers sx={{ p: 0 }}>
           <ListMui disablePadding>
             {MOTIVOS.map((m) => (
-              <ListItemButton key={m} selected={motivo === m} onClick={() => setMotivo(m)}>
+              <ListItemButton
+                key={m}
+                selected={motivo === m}
+                onClick={() => setMotivo(m)}
+                sx={{ minHeight: 56 }}
+              >
                 <ListItemText primary={m} />
               </ListItemButton>
             ))}
-            <ListItemButton selected={motivo === 'otro'} onClick={() => setMotivo('otro')}>
-              <ListItemText primary="Otro" />
+            <ListItemButton
+              selected={motivo === 'otro'}
+              onClick={() => setMotivo('otro')}
+              sx={{ minHeight: 56 }}
+            >
+              <ListItemText primary="Otro motivo" />
             </ListItemButton>
           </ListMui>
           {motivo === 'otro' && (
@@ -338,7 +448,7 @@ const MiRutaPage = () => {
             onClick={async () => {
               const texto = motivo === 'otro' ? otroMotivo.trim() : motivo;
               setMotivo(null);
-              await marcar(siguiente.id, 'no_entregado', texto);
+              await marcarConEspera(siguiente, 'no_entregado', texto);
             }}
           >
             Registrar
@@ -352,7 +462,11 @@ const MiRutaPage = () => {
             viene de ningún lado, esta es su pantalla. */}
         {previa && (
           <Toolbar variant="dense" sx={{ borderBottom: 1, borderColor: 'divider', gap: 1 }}>
-            <IconButton edge="start" onClick={() => navigate('/rutas/cargadas')}>
+            <IconButton
+              edge="start"
+              aria-label="Volver"
+              onClick={() => navigate('/rutas/cargadas')}
+            >
               <BackIcon />
             </IconButton>
             <Typography variant="subtitle2">Así la ve el conductor</Typography>
@@ -370,16 +484,16 @@ const MiRutaPage = () => {
             {/* Los turnos de Transporte del día, si el conductor tiene. Es la misma lista, con
                 los dos servicios ordenados por hora: él no tiene que saber que son dos
                 productos. */}
-            {!previa && <MisTurnos />}
+            {!previa && <MisTurnos onRecorrido={setRecorridoBus} />}
 
-            {!cargando && !jornadaId && (
+            {!cargando && !jornadaId && !recorridoBus && (
               <Alert severity="info">
-                No tenés ninguna ruta de reparto asignada en este momento.
+                No tenés ninguna ruta asignada en este momento. Cuando te manden una, aparece acá.
               </Alert>
             )}
 
             {/* Cerrar un aviso lo marca leído: no vuelve a aparecer en la próxima vuelta. */}
-            {avisos.map((a) => (
+            {avisosVisibles.map((a) => (
               <Alert
                 key={a.id}
                 severity={a.tipo === 'salio_sin_marcar' ? 'warning' : 'info'}
@@ -399,57 +513,71 @@ const MiRutaPage = () => {
                 devuelven error. */}
             {jornada && jornada.estado !== 'despachada' && (
               <Alert severity="warning">
-                Esta ruta todavía no fue despachada. Podés verla, pero no marcar entregas hasta que
-                tu encargado la suelte.
+                Esta ruta todavía no te la enviaron. Podés verla, pero no marcar entregas hasta que
+                tu encargado te la envíe.
               </Alert>
             )}
 
             {datos && (
               <>
-                <Paper variant="outlined" sx={{ p: 1.5 }}>
-                  <Stack spacing={1}>
-                    <Stack direction="row" justifyContent="space-between" alignItems="baseline">
-                      <Typography variant="subtitle2">
-                        {hechas} de {paradas.length} paradas
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary">
-                        {avance?.restante
-                          ? `Faltan ${avance.restante.km} km · ${avance.restante.minutos} min`
-                          : posicion
-                            ? `Última señal ${hora(posicion.deviceTime ?? posicion.fixTime)}`
-                            : 'Sin señal del vehículo'}
-                      </Typography>
-                    </Stack>
-                    <LinearProgress
-                      className={classes.barra}
-                      variant="determinate"
-                      value={paradas.length ? (100 * hechas) / paradas.length : 0}
-                    />
-                  </Stack>
-                </Paper>
-
-                {paradas.some((p) => p.sinConfirmar) && (
-                  <Alert severity="warning">
-                    {paradas.filter((p) => p.sinConfirmar).length === 1
-                      ? 'Pasaste por una parada y no dijiste qué pasó. Confirmala abajo.'
-                      : `Pasaste por ${paradas.filter((p) => p.sinConfirmar).length} paradas y no dijiste qué pasó.`}
+                {/* Lo último que tocó, con su «deshacer», arriba de todo: es donde está mirando.
+                    No va en una barra flotante al pie porque ahí la tapa el menú del teléfono. */}
+                {pendiente && (
+                  <Alert
+                    severity={pendiente.tipo === 'entregado' ? 'success' : 'warning'}
+                    action={
+                      <Button color="inherit" size="large" onClick={deshacer}>
+                        Deshacer
+                      </Button>
+                    }
+                  >
+                    {pendiente.tipo === 'entregado' ? 'Entregado en' : 'No se pudo en'}{' '}
+                    <strong>{pendiente.nombre}</strong>. Se envía en unos segundos.
                   </Alert>
                 )}
 
                 {siguiente ? (
                   <Card variant="outlined" className={classes.siguiente}>
                     <CardContent>
-                      <Typography variant="overline" color="primary">
-                        Siguiente parada · {indiceSiguiente + 1} de {paradas.length}
+                      <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                        Vas para la parada {indiceSiguiente} de {entregas}
                       </Typography>
-                      <Typography variant="h6">{siguiente.punto.nombre}</Typography>
+                      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', my: 0.5 }}>
+                        <Typography
+                          variant="h4"
+                          component="p"
+                          sx={{
+                            fontWeight: 700,
+                            fontSize: '1.75rem',
+                            lineHeight: 1.2,
+                            flexGrow: 1,
+                            overflowWrap: 'anywhere',
+                          }}
+                        >
+                          {siguiente.punto.nombre}
+                        </Typography>
+                        {avance?.siguiente && (
+                          <Grande numero={avance.siguiente.minutos} unidad="min" />
+                        )}
+                      </Stack>
                       {siguiente.llegadaGps && (
-                        <Typography variant="body2" color="warning.main" gutterBottom>
-                          El GPS registró que llegaste a las {hora(siguiente.llegadaGps)}. ¿Qué pasó
-                          acá?
+                        <Typography
+                          variant="body2"
+                          gutterBottom
+                          sx={{
+                            color: 'warning.main',
+                          }}
+                        >
+                          Llegaste ({hora(siguiente.llegadaGps)}, según el GPS). ¿Qué pasó acá?
                         </Typography>
                       )}
-                      <Typography variant="body2" color="text.secondary" gutterBottom>
+                      <Typography
+                        variant="body1"
+                        gutterBottom
+                        sx={{
+                          color: 'text.secondary',
+                        }}
+                      >
                         {avance?.siguiente
                           ? `A ${avance.siguiente.km} km · ${avance.siguiente.minutos} min · llegás ${hora(avance.siguiente.llegadaEstimada)}`
                           : `Estimada ${hora(siguiente.horaEstimada)}`}
@@ -464,7 +592,8 @@ const MiRutaPage = () => {
                               size="large"
                               fullWidth
                               disabled={enviando}
-                              onClick={() => marcar(siguiente.id, 'entregado')}
+                              onClick={() => marcarConEspera(siguiente, 'entregado')}
+                              sx={{ minHeight: 64, fontSize: '1.15rem' }}
                             >
                               Entregado
                             </Button>
@@ -473,6 +602,7 @@ const MiRutaPage = () => {
                               size="large"
                               fullWidth
                               disabled={enviando}
+                              sx={{ minHeight: 64, fontSize: '1.15rem' }}
                               onClick={() => {
                                 setMotivo('');
                                 setOtroMotivo('');
@@ -516,44 +646,103 @@ const MiRutaPage = () => {
                     </CardContent>
                   </Card>
                 ) : (
-                  <Alert severity="success">
-                    Terminaste la ruta: {hechas} de {paradas.length} paradas.
+                  <Paper variant="outlined" sx={{ p: 2.5, textAlign: 'center' }}>
+                    <Stack
+                      spacing={1}
+                      sx={{
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Estado tono="ok" texto="Ruta terminada" />
+                      <Typography
+                        variant="h5"
+                        component="p"
+                        sx={{
+                          fontWeight: 700,
+                        }}
+                      >
+                        Buen trabajo
+                      </Typography>
+                      <Typography>
+                        Hiciste {hechas} de {entregas} paradas
+                        {siguienteRuta
+                          ? '. Abajo ves la que sigue.'
+                          : '. No tenés más rutas por ahora.'}
+                      </Typography>
+                    </Stack>
+                  </Paper>
+                )}
+
+                <Paper variant="outlined" sx={{ p: 1.5 }}>
+                  <Stack spacing={1}>
+                    <Stack
+                      direction="row"
+                      sx={{
+                        justifyContent: 'space-between',
+                        alignItems: 'baseline',
+                      }}
+                    >
+                      <Typography variant="subtitle2">
+                        {hechas} de {entregas} paradas
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        sx={{
+                          color: 'text.secondary',
+                        }}
+                      >
+                        {avance?.restante
+                          ? `Faltan ${avance.restante.km} km · ${avance.restante.minutos} min`
+                          : posicion
+                            ? `Última señal ${hora(posicion.deviceTime ?? posicion.fixTime)}`
+                            : 'Sin señal del vehículo'}
+                      </Typography>
+                    </Stack>
+                    <Tira
+                      paradas={paradas.map((p, i) => ({
+                        nombre: p.punto.nombre,
+                        // La salida cuenta como hecha en cuanto arrancó: el GPS no siempre
+                        // registra que salió de la bodega.
+                        estado: i === 0 && hechas > 0 ? 'hecha' : estadoParada(p.estado),
+                      }))}
+                      sinSenal={!posicion}
+                    />
+                  </Stack>
+                </Paper>
+
+                {sinDecir > 0 && (
+                  <Alert severity="warning">
+                    {sinDecir === 1
+                      ? 'Pasaste por una parada y no dijiste qué pasó. Confirmala abajo.'
+                      : `Pasaste por ${sinDecir} paradas y no dijiste qué pasó.`}
                   </Alert>
                 )}
 
-                <Paper variant="outlined">
-                  <List dense disablePadding>
-                    {paradas.map((p, i) => (
-                      <ListItem
-                        key={p.id}
-                        divider={i < paradas.length - 1}
-                        secondaryAction={
-                          <Chip
-                            size="small"
-                            label={(ETIQUETA[p.estado] ?? { texto: p.estado }).texto}
-                            color={(ETIQUETA[p.estado] ?? {}).color ?? 'default'}
-                          />
-                        }
-                      >
-                        <ListItemAvatar sx={{ minWidth: 42 }}>
-                          <Avatar className={classes.numero}>{i + 1}</Avatar>
-                        </ListItemAvatar>
-                        <ListItemText
-                          primary={p.punto.nombre}
-                          secondary={
-                            p.motivo
-                              ? p.motivo
-                              : p.horaLlegada
-                                ? `Llegaste ${hora(p.horaLlegada)}`
-                                : `Estimada ${hora(p.horaEstimada)}`
-                          }
-                          slotProps={{
-                            primary: { className: cx(HECHAS.includes(p.estado) && classes.hecho) },
-                          }}
-                        />
-                      </ListItem>
-                    ))}
-                  </List>
+                <Paper variant="outlined" sx={{ p: 2 }}>
+                  <LineaParadas
+                    elegida={vista}
+                    onElegir={verParada}
+                    items={paradas.map((p, i) => {
+                      let estado = estadoParada(p.estado);
+                      if (p.estado === 'visitada') estado = 'pendiente';
+                      if (i === indiceSiguiente) estado = 'siguiente';
+                      let detalle = (ETIQUETA[p.estado] ?? { texto: p.estado }).texto;
+                      if (p.motivo && p.estado === 'no_entregado')
+                        detalle = `No se pudo: ${p.motivo}`;
+                      else if (i === indiceSiguiente && p.estado !== 'en_sitio')
+                        detalle = 'Vas para acá';
+                      else if (i === 0 && p.estado === 'pendiente') detalle = 'De aquí salís';
+                      return {
+                        clave: p.id,
+                        numero: i,
+                        estado: i === 0 && hechas > 0 ? 'hecha' : estado,
+                        titulo: p.punto.nombre,
+                        detalle,
+                        detalleColor: p.estado === 'visitada' ? 'warning.main' : undefined,
+                        derecha: hora(p.horaLlegada ?? p.horaEstimada),
+                      };
+                    })}
+                  />
                 </Paper>
               </>
             )}
@@ -576,8 +765,12 @@ const MiRutaPage = () => {
               <Paper variant="outlined">
                 <Typography
                   variant="overline"
-                  color="text.secondary"
-                  sx={{ px: 1.5, pt: 1, display: 'block' }}
+                  sx={{
+                    color: 'text.secondary',
+                    px: 1.5,
+                    pt: 1,
+                    display: 'block',
+                  }}
                 >
                   Tus rutas · {mias.length}
                 </Typography>
@@ -599,7 +792,7 @@ const MiRutaPage = () => {
                         }`}
                       />
                       {j.estado !== 'despachada' && (
-                        <Chip size="small" label="Sin despachar" color="warning" />
+                        <Chip size="small" label="Sin enviar" color="warning" />
                       )}
                     </ListItemButton>
                   ))}

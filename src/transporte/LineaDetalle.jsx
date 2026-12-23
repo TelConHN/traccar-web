@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router-dom';
 import { makeStyles } from 'tss-react/mui';
 import {
   Alert,
+  Box,
   Button,
   Chip,
   Dialog,
@@ -20,7 +21,6 @@ import {
   DialogContent,
   DialogTitle,
   IconButton,
-  LinearProgress,
   MenuItem,
   Stack,
   Switch,
@@ -30,6 +30,8 @@ import {
   TableHead,
   TableRow,
   TextField,
+  Tab,
+  Tabs,
   ToggleButton,
   ToggleButtonGroup,
   Tooltip,
@@ -42,13 +44,18 @@ import ContentCutIcon from '@mui/icons-material/ContentCut';
 import EditRoadIcon from '@mui/icons-material/EditRoad';
 import MapView, { map } from '../map/core/MapView';
 import MapCamera from '../map/MapCamera';
+import { MARGEN_MAPA } from '../rutas/visual';
 import MapScale from '../map/MapScale';
 import { useEffectAsync } from '../reactHelper';
 import LineaEnMapa from './LineaEnMapa';
 import TramosLinea from './TramosLinea';
+import { HorariosDelRecorrido, PasajerosDelRecorrido } from './RecorridoPestanas';
+import { OPERACIONES } from './operaciones';
 import transporteApi from './api';
 import { prepararLinea, recortar, colorDeLimite } from './geo';
 import { PanelTrazo, PuntosEnMapa, puntosDesdeTrazo, usePuntos, useTrazado } from './EditorTrazo';
+import { AZUL_CAMINO } from '../servicios/colores';
+import Espera from '../servicios/Espera';
 
 const useStyles = makeStyles()((theme) => ({
   contenedor: {
@@ -111,6 +118,17 @@ const LineaDetalle = ({ lineaId, puedeEditar, operacion, limitador = false }) =>
   const [nombre, setNombre] = useState('');
   const [corrigiendo, setCorrigiendo] = useState(false);
   const [guardandoTrazo, setGuardandoTrazo] = useState(false);
+  // Todo lo del recorrido en un lugar, en pestañas: sus paradas, quién lo hace y a qué hora,
+  // quién sube dónde, los límites de velocidad y los ajustes. Antes era una columna larga con
+  // las herramientas de edición mezcladas con lo que se consulta todos los días.
+  const [pestana, setPestana] = useState('paradas');
+  const palabras = OPERACIONES[operacion]?.pasajeros ?? null;
+  const cambiarPestana = (p) => {
+    // Un toque en el mapa hace lo que dice la pestaña: al salir de una, su modo se apaga.
+    setModoToque(null);
+    setInicioTramo(null);
+    setPestana(p);
+  };
   const dibujo = usePuntos();
 
   const cargar = async () => {
@@ -169,7 +187,7 @@ const LineaDetalle = ({ lineaId, puedeEditar, operacion, limitador = false }) =>
       setAviso(
         r.tramosARevisar > 0
           ? `Trazo guardado. Las paradas se reubicaron, pero ${r.tramosARevisar} tramo(s) de velocidad o cierre(s) quedaron en una calle que el recorrido ya no usa: revisalos.`
-          : 'Trazo guardado. Las paradas y los tramos de velocidad se reubicaron sobre la línea nueva.',
+          : 'Trazo guardado. Las paradas y los tramos de velocidad se reubicaron sobre el trazo nuevo.',
       );
       await cargar();
     } catch (e) {
@@ -201,7 +219,7 @@ const LineaDetalle = ({ lineaId, puedeEditar, operacion, limitador = false }) =>
         try {
           await transporteApi.cortarVariante(s.linea.id, s.activa.id, punto);
           setModoToque(null);
-          setAviso('La variante quedó partida en ida y vuelta.');
+          setAviso('El recorrido quedó partido en ida y vuelta.');
           await s.cargar();
         } catch (err) {
           setError(err.message);
@@ -258,7 +276,7 @@ const LineaDetalle = ({ lineaId, puedeEditar, operacion, limitador = false }) =>
   return (
     <div className={classes.contenedor}>
       <div className={classes.panel}>
-        {!linea && !error && <LinearProgress />}
+        {!linea && !error && <Espera />}
         {error && (
           <Alert severity="error" onClose={() => setError('')} sx={{ mb: 1.5 }}>
             {error}
@@ -271,7 +289,13 @@ const LineaDetalle = ({ lineaId, puedeEditar, operacion, limitador = false }) =>
         )}
         {linea && (
           <Stack spacing={2}>
-            <Stack direction="row" alignItems="flex-start" spacing={1}>
+            <Stack
+              direction="row"
+              spacing={1}
+              sx={{
+                alignItems: 'flex-start',
+              }}
+            >
               {editandoNombre ? (
                 <TextField
                   size="small"
@@ -288,11 +312,22 @@ const LineaDetalle = ({ lineaId, puedeEditar, operacion, limitador = false }) =>
                 />
               ) : (
                 <>
-                  <Typography variant="h6" component="h1" fontWeight={600} sx={{ flexGrow: 1 }}>
+                  <Typography
+                    variant="h6"
+                    component="h1"
+                    sx={{
+                      fontWeight: 600,
+                      flexGrow: 1,
+                    }}
+                  >
                     {linea.nombre}
                   </Typography>
                   {puedeEditar && (
-                    <IconButton size="small" onClick={() => setEditandoNombre(true)}>
+                    <IconButton
+                      size="small"
+                      aria-label="Cambiar el nombre"
+                      onClick={() => setEditandoNombre(true)}
+                    >
                       <EditIcon fontSize="small" />
                     </IconButton>
                   )}
@@ -320,7 +355,14 @@ const LineaDetalle = ({ lineaId, puedeEditar, operacion, limitador = false }) =>
 
             {activa && (
               <>
-                <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  useFlexGap
+                  sx={{
+                    flexWrap: 'wrap',
+                  }}
+                >
                   <Chip size="small" label={km(activa.metros)} />
                   <Chip size="small" label={`${activa.paradas.length} paradas`} />
                   <Chip
@@ -335,23 +377,35 @@ const LineaDetalle = ({ lineaId, puedeEditar, operacion, limitador = false }) =>
                   <Chip
                     size="small"
                     variant="outlined"
-                    label={`Tolerancia ${activa.anchoMetros} m`}
+                    label={`Avisa si se aleja ${activa.anchoMetros} m`}
                   />
-                  {activa.origen === 'viaje' && activa.confianza != null && (
-                    <Chip
-                      size="small"
-                      variant="outlined"
-                      label={`Grabada · confianza ${Math.round(activa.confianza * 100)}%`}
-                    />
-                  )}
                   {activa.origen === 'importada' && (
                     <Chip size="small" variant="outlined" label="Importada" />
                   )}
                 </Stack>
 
-                {puedeEditar && corrigiendo && (
+                <Tabs
+                  value={corrigiendo ? 'ajustes' : pestana}
+                  onChange={(_, p) => !corrigiendo && cambiarPestana(p)}
+                  variant="scrollable"
+                  allowScrollButtonsMobile
+                  sx={{ borderBottom: 1, borderColor: 'divider' }}
+                >
+                  <Tab value="paradas" label="Paradas" />
+                  <Tab value="horarios" label="Horarios" />
+                  {palabras && puedeEditar && <Tab value="pasajeros" label={palabras.plural} />}
+                  <Tab value="velocidad" label="Velocidad" />
+                  {puedeEditar && <Tab value="ajustes" label="Ajustes" />}
+                </Tabs>
+
+                {pestana === 'ajustes' && puedeEditar && corrigiendo && (
                   <Stack spacing={1.5}>
-                    <Typography variant="subtitle2" fontWeight={700}>
+                    <Typography
+                      variant="subtitle2"
+                      sx={{
+                        fontWeight: 700,
+                      }}
+                    >
                       Corregir el trazo{linea.variantes.length > 1 ? ` · ${activa.nombre}` : ''}
                     </Typography>
                     <PanelTrazo
@@ -379,8 +433,8 @@ const LineaDetalle = ({ lineaId, puedeEditar, operacion, limitador = false }) =>
                   </Stack>
                 )}
 
-                {puedeEditar && !corrigiendo && (
-                  <Stack spacing={1}>
+                {pestana === 'ajustes' && puedeEditar && !corrigiendo && (
+                  <Stack spacing={1.5}>
                     <Button
                       variant="outlined"
                       size="small"
@@ -425,6 +479,32 @@ const LineaDetalle = ({ lineaId, puedeEditar, operacion, limitador = false }) =>
                       <MenuItem value={100}>100 m — carretera</MenuItem>
                       <MenuItem value={150}>150 m — zona sin mapa detallado</MenuItem>
                     </TextField>
+                    {linea.activa && (
+                      <Button
+                        color="error"
+                        size="small"
+                        sx={{ alignSelf: 'flex-start' }}
+                        onClick={async () => {
+                          const ok = await confirmar({
+                            titulo: `Desactivar «${linea.nombre}»`,
+                            detalle: 'Deja de aparecer en la lista de recorridos.',
+                            accion: 'Desactivar',
+                          });
+                          if (!ok) return;
+                          accion(async () => {
+                            await transporteApi.borrarLinea(linea.id);
+                            navigate('/transporte/recorridos');
+                          });
+                        }}
+                      >
+                        Desactivar recorrido
+                      </Button>
+                    )}
+                  </Stack>
+                )}
+
+                {pestana === 'paradas' && puedeEditar && !corrigiendo && (
+                  <Stack spacing={1}>
                     <ToggleButtonGroup
                       exclusive
                       size="small"
@@ -440,15 +520,7 @@ const LineaDetalle = ({ lineaId, puedeEditar, operacion, limitador = false }) =>
                         <ContentCutIcon fontSize="small" sx={{ mr: 0.5 }} />
                         Cortar en ida y vuelta
                       </ToggleButton>
-                      <ToggleButton value="tramo">Marcar tramo</ToggleButton>
                     </ToggleButtonGroup>
-                    {modoToque === 'tramo' && (
-                      <Alert severity="info">
-                        {inicioTramo
-                          ? 'Ahora tocá dónde termina el tramo.'
-                          : 'Tocá sobre la línea dónde empieza el tramo con límite.'}
-                      </Alert>
-                    )}
                     {modoToque === 'parada' && (
                       <Alert severity="info">Tocá sobre la línea donde va la parada.</Alert>
                     )}
@@ -460,124 +532,150 @@ const LineaDetalle = ({ lineaId, puedeEditar, operacion, limitador = false }) =>
                   </Stack>
                 )}
 
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>#</TableCell>
-                      <TableCell>Parada</TableCell>
-                      <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                        Km
-                      </TableCell>
-                      <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                        Radio
-                      </TableCell>
-                      {puedeEditar && <TableCell />}
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {activa.paradas.map((p) => (
-                      <TableRow key={p.id} hover>
-                        <TableCell>{p.orden}</TableCell>
-                        <TableCell>
-                          {p.nombre}
-                          <Typography
-                            variant="caption"
-                            color="text.secondary"
-                            sx={{ display: { xs: 'block', md: 'none' } }}
-                          >
-                            km {(p.metroEnLinea / 1000).toFixed(1)} · radio {p.radioMetros} m
-                          </Typography>
-                          <Stack
-                            direction="row"
-                            spacing={0.5}
-                            useFlexGap
-                            flexWrap="wrap"
-                            sx={{ mt: 0.25 }}
-                          >
-                            {p.terminal && <Chip size="small" color="error" label="Terminal" />}
-                            {!p.obligatoria && (
-                              <Chip size="small" variant="outlined" label="Opcional" />
-                            )}
-                            {operacion !== 'linea' && (
-                              <Chip
-                                size="small"
-                                variant="outlined"
-                                label={p.privada ? 'Privada' : 'Pública'}
-                              />
-                            )}
-                          </Stack>
+                {pestana === 'paradas' && (
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>#</TableCell>
+                        <TableCell>Parada</TableCell>
+                        <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                          Km
                         </TableCell>
                         <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                          {(p.metroEnLinea / 1000).toFixed(1)}
+                          Radio
                         </TableCell>
-                        <TableCell align="right" sx={{ display: { xs: 'none', md: 'table-cell' } }}>
-                          {p.radioMetros} m
-                        </TableCell>
-                        {puedeEditar && (
-                          <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                            <Tooltip title="Editar">
-                              <IconButton size="small" onClick={() => setEditando({ ...p })}>
-                                <EditIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                            <Tooltip title="Quitar">
-                              <IconButton
-                                size="small"
-                                onClick={async () => {
-                                  const ok = await confirmar({
-                                    titulo: `Quitar «${p.nombre}»`,
-                                    detalle:
-                                      'Sale del recorrido. Quien sube ahí queda sin parada asignada y los viajes ya hechos dejan de mostrarla.',
-                                    accion: 'Quitar',
-                                  });
-                                  if (ok) accion(() => transporteApi.borrarParada(linea.id, p.id));
-                                }}
-                              >
-                                <DeleteIcon fontSize="small" />
-                              </IconButton>
-                            </Tooltip>
-                          </TableCell>
-                        )}
+                        {puedeEditar && <TableCell />}
                       </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
+                    </TableHead>
+                    <TableBody>
+                      {activa.paradas.map((p) => (
+                        <TableRow key={p.id} hover>
+                          <TableCell>{p.orden}</TableCell>
+                          <TableCell>
+                            {p.nombre}
+                            <Typography
+                              variant="caption"
+                              sx={{
+                                color: 'text.secondary',
+                                display: { xs: 'block', md: 'none' },
+                              }}
+                            >
+                              km {(p.metroEnLinea / 1000).toFixed(1)} · radio {p.radioMetros} m
+                            </Typography>
+                            <Stack
+                              direction="row"
+                              spacing={0.5}
+                              useFlexGap
+                              sx={{
+                                flexWrap: 'wrap',
+                                mt: 0.25,
+                              }}
+                            >
+                              {p.terminal && <Chip size="small" color="error" label="Terminal" />}
+                              {!p.obligatoria && (
+                                <Chip size="small" variant="outlined" label="Opcional" />
+                              )}
+                              {operacion !== 'linea' && (
+                                <Chip
+                                  size="small"
+                                  variant="outlined"
+                                  label={p.privada ? 'Privada' : 'Pública'}
+                                />
+                              )}
+                            </Stack>
+                          </TableCell>
+                          <TableCell
+                            align="right"
+                            sx={{ display: { xs: 'none', md: 'table-cell' } }}
+                          >
+                            {(p.metroEnLinea / 1000).toFixed(1)}
+                          </TableCell>
+                          <TableCell
+                            align="right"
+                            sx={{ display: { xs: 'none', md: 'table-cell' } }}
+                          >
+                            {p.radioMetros} m
+                          </TableCell>
+                          {puedeEditar && (
+                            <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
+                              <Tooltip title="Editar">
+                                <IconButton size="small" onClick={() => setEditando({ ...p })}>
+                                  <EditIcon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                              <Tooltip title="Quitar">
+                                <IconButton
+                                  size="small"
+                                  onClick={async () => {
+                                    const ok = await confirmar({
+                                      titulo: `Quitar «${p.nombre}»`,
+                                      detalle:
+                                        'Sale del recorrido. Quien sube ahí queda sin parada asignada y los viajes ya hechos dejan de mostrarla.',
+                                      accion: 'Quitar',
+                                    });
+                                    if (ok)
+                                      accion(() => transporteApi.borrarParada(linea.id, p.id));
+                                  }}
+                                >
+                                  <DeleteIcon fontSize="small" />
+                                </IconButton>
+                              </Tooltip>
+                            </TableCell>
+                          )}
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+
+                {pestana === 'horarios' && (
+                  <HorariosDelRecorrido linea={linea} puedeEditar={puedeEditar} />
+                )}
+                {pestana === 'pasajeros' && palabras && puedeEditar && (
+                  <PasajerosDelRecorrido linea={linea} pasajeros={palabras} />
+                )}
+
+                {pestana === 'velocidad' && puedeEditar && !corrigiendo && (
+                  <Stack spacing={1}>
+                    <ToggleButton
+                      value="tramo"
+                      size="small"
+                      selected={modoToque === 'tramo'}
+                      onChange={() => {
+                        setModoToque(modoToque === 'tramo' ? null : 'tramo');
+                        setInicioTramo(null);
+                      }}
+                    >
+                      Marcar tramo con límite
+                    </ToggleButton>
+                    {modoToque === 'tramo' && (
+                      <Alert severity="info">
+                        {inicioTramo
+                          ? 'Ahora tocá dónde termina el tramo.'
+                          : 'Tocá sobre la línea dónde empieza el tramo con límite.'}
+                      </Alert>
+                    )}
+                  </Stack>
+                )}
               </>
             )}
 
+            {/* Siempre montado: dibuja en el mapa lo que se está marcando. Se ve solo en su
+                pestaña. */}
             {activa && (
-              <TramosLinea
-                key={activa.id}
-                linea={linea}
-                variante={activa}
-                puedeEditar={puedeEditar}
-                conLimitador={limitador}
-                tramoNuevo={tramoNuevo}
-                onTramoUsado={() => setTramoNuevo(null)}
-                onCapas={setCapas}
-                onCambioLinea={cargar}
-              />
-            )}
-
-            {puedeEditar && linea.activa && (
-              <Button
-                color="error"
-                size="small"
-                onClick={async () => {
-                  const ok = await confirmar({
-                    titulo: `Desactivar «${linea.nombre}»`,
-                    detalle: 'Deja de aparecer en la lista de recorridos.',
-                    accion: 'Desactivar',
-                  });
-                  if (!ok) return;
-                  accion(async () => {
-                    await transporteApi.borrarLinea(linea.id);
-                    navigate('/transporte/recorridos');
-                  });
-                }}
-              >
-                Desactivar recorrido
-              </Button>
+              <Box sx={{ display: pestana === 'velocidad' && !corrigiendo ? 'block' : 'none' }}>
+                <TramosLinea
+                  key={activa.id}
+                  linea={linea}
+                  variante={activa}
+                  puedeEditar={puedeEditar}
+                  conLimitador={limitador}
+                  tramoNuevo={tramoNuevo}
+                  onTramoUsado={() => setTramoNuevo(null)}
+                  onCapas={setCapas}
+                  onCambioLinea={cargar}
+                />
+              </Box>
             )}
           </Stack>
         )}
@@ -599,7 +697,7 @@ const LineaDetalle = ({ lineaId, puedeEditar, operacion, limitador = false }) =>
                 coordenadas={trazado.coordenadas}
                 paradas={[]}
                 resaltada
-                color="#1a73e8"
+                color={AZUL_CAMINO}
               />
               <PuntosEnMapa
                 puntos={dibujo.puntos}
@@ -621,7 +719,7 @@ const LineaDetalle = ({ lineaId, puedeEditar, operacion, limitador = false }) =>
           ))}
         </MapView>
         <MapScale />
-        {encuadre.length > 1 && <MapCamera coordinates={encuadre} />}
+        {encuadre.length > 1 && <MapCamera padding={MARGEN_MAPA} coordinates={encuadre} />}
       </div>
 
       <Dialog
@@ -670,14 +768,26 @@ const LineaDetalle = ({ lineaId, puedeEditar, operacion, limitador = false }) =>
                 onChange={(e) => setEditando({ ...editando, radioMetros: e.target.value })}
                 slotProps={{ htmlInput: { min: 20, max: 500 } }}
               />
-              <Stack direction="row" alignItems="center" justifyContent="space-between">
+              <Stack
+                direction="row"
+                sx={{
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
                 <Typography variant="body2">Obligatoria</Typography>
                 <Switch
                   checked={editando.obligatoria}
                   onChange={(e) => setEditando({ ...editando, obligatoria: e.target.checked })}
                 />
               </Stack>
-              <Stack direction="row" alignItems="center" justifyContent="space-between">
+              <Stack
+                direction="row"
+                sx={{
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
                 <Typography variant="body2">Terminal</Typography>
                 <Switch
                   checked={editando.terminal}
@@ -685,10 +795,21 @@ const LineaDetalle = ({ lineaId, puedeEditar, operacion, limitador = false }) =>
                 />
               </Stack>
               {operacion !== 'linea' && (
-                <Stack direction="row" alignItems="center" justifyContent="space-between">
+                <Stack
+                  direction="row"
+                  sx={{
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
+                >
                   <div>
                     <Typography variant="body2">Privada</Typography>
-                    <Typography variant="caption" color="text.secondary">
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: 'text.secondary',
+                      }}
+                    >
                       La casa de alguien: nunca sale en un enlace de grupo ni público.
                     </Typography>
                   </div>

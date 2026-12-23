@@ -128,6 +128,7 @@ const PageLayout = ({ menu, breadcrumbs, breadcrumbsMovil, anchoMenu, children }
                   edge="start"
                   sx={{ mr: 2 }}
                   onClick={() => navigate('/')}
+                  aria-label="Volver al mapa"
                 >
                   <BackIcon />
                 </IconButton>
@@ -139,6 +140,7 @@ const PageLayout = ({ menu, breadcrumbs, breadcrumbsMovil, anchoMenu, children }
               edge="start"
               sx={{ ml: miniVariant ? -2 : 'auto' }}
               onClick={toggleDrawer}
+              aria-label={miniVariant ? 'Mostrar el menú' : 'Achicar el menú'}
             >
               {miniVariant !== (theme.direction === 'rtl') ? (
                 <ChevronRightIcon />

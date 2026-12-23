@@ -19,8 +19,6 @@ import {
   Card,
   CardActionArea,
   Chip,
-  LinearProgress,
-  Paper,
   Stack,
   Typography,
 } from '@mui/material';
@@ -31,12 +29,16 @@ import FactoryIcon from '@mui/icons-material/Factory';
 import DepartureBoardIcon from '@mui/icons-material/DepartureBoard';
 import LuggageIcon from '@mui/icons-material/Luggage';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import WhatsAppIcon from '@mui/icons-material/WhatsApp';
 import LayoutServicio from '../servicios/LayoutServicio';
 import { useEffectAsync } from '../reactHelper';
 import { useAdministrator } from '../common/util/permissions';
 import SelectorCliente from '../servicios/SelectorCliente';
 import { useClienteAdmin } from '../servicios/clienteAdmin';
-import TransporteMenu, { useSeccionesTransporte } from './TransporteMenu';
+import { PestanasDePuerta, useSeccionesTransporte } from './TransporteMenu';
+import GuiaPasos, { GuiaContext, irAlPaso, pasoHecho } from './GuiaPasos';
+import PrimerosPasos, { tituloDePasos } from '../servicios/PrimerosPasos';
+import { whatsappTelcon } from '../servicios/contacto';
 import Lineas from './Lineas';
 import NuevaLinea from './NuevaLinea';
 import LineaDetalle from './LineaDetalle';
@@ -52,10 +54,10 @@ import Abordaje from './Abordaje';
 import Conductores from './Conductores';
 import transporteApi from './api';
 import TourGuiado, { useTour } from '../servicios/TourGuiado';
-import BarraIntroduccion from '../servicios/BarraIntroduccion';
 import { pasosTransporte } from '../servicios/pasosTour';
 import { OPERACIONES, ORDEN_OPERACIONES } from './operaciones';
-import { existeSeccion, rutaDe, seccionDe, seccionesVisibles } from './secciones';
+import { existeSeccion, puedeVer, seccionDe, seccionesVisibles } from './secciones';
+import Espera from '../servicios/Espera';
 
 const ICONO_OPERACION = {
   escolar: <SchoolIcon />,
@@ -86,10 +88,22 @@ const EleccionOperacion = ({ actual, onGuardada, esCambio, demo }) => {
 
   return (
     <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 820 }}>
-      <Typography variant="h5" component="h1" fontWeight={600}>
+      <Typography
+        variant="h5"
+        component="h1"
+        sx={{
+          fontWeight: 600,
+        }}
+      >
         {esCambio ? 'Tipo de transporte' : '¿Qué transporte manejás?'}
       </Typography>
-      <Typography color="text.secondary" sx={{ mt: 0.5, mb: 2.5 }}>
+      <Typography
+        sx={{
+          color: 'text.secondary',
+          mt: 0.5,
+          mb: 2.5,
+        }}
+      >
         {/* En una demo el tipo decide lo que se ve —el recorrido, los pasajeros, el nombre de los
             buses—, así que cambiarlo la vuelve a armar. En una cuenta de verdad no se toca nada
             de lo que el cliente cargó: solo cambian las palabras y las secciones. */}
@@ -124,7 +138,13 @@ const EleccionOperacion = ({ actual, onGuardada, esCambio, demo }) => {
                 aria-pressed={seleccionada}
                 sx={{ p: 2, height: '100%', alignItems: 'flex-start' }}
               >
-                <Stack direction="row" spacing={1.5} alignItems="flex-start">
+                <Stack
+                  direction="row"
+                  spacing={1.5}
+                  sx={{
+                    alignItems: 'flex-start',
+                  }}
+                >
                   <Avatar
                     sx={{
                       bgcolor: seleccionada ? 'primary.main' : 'action.selected',
@@ -134,11 +154,29 @@ const EleccionOperacion = ({ actual, onGuardada, esCambio, demo }) => {
                     {ICONO_OPERACION[clave]}
                   </Avatar>
                   <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-                    <Stack direction="row" alignItems="center" spacing={1}>
-                      <Typography fontWeight={600}>{op.nombre}</Typography>
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      sx={{
+                        alignItems: 'center',
+                      }}
+                    >
+                      <Typography
+                        sx={{
+                          fontWeight: 600,
+                        }}
+                      >
+                        {op.nombre}
+                      </Typography>
                       {seleccionada && <CheckCircleIcon color="primary" fontSize="small" />}
                     </Stack>
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        color: 'text.secondary',
+                        mt: 0.25,
+                      }}
+                    >
                       {op.resumen}
                     </Typography>
                   </Box>
@@ -155,7 +193,14 @@ const EleccionOperacion = ({ actual, onGuardada, esCambio, demo }) => {
         </Alert>
       )}
 
-      <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mt: 2.5 }}>
+      <Stack
+        direction="row"
+        spacing={1.5}
+        sx={{
+          alignItems: 'center',
+          mt: 2.5,
+        }}
+      >
         <Button
           variant="contained"
           disabled={!elegida || elegida === actual || guardando}
@@ -168,7 +213,12 @@ const EleccionOperacion = ({ actual, onGuardada, esCambio, demo }) => {
               : 'Continuar'}
         </Button>
         {!elegida && (
-          <Typography variant="body2" color="text.secondary">
+          <Typography
+            variant="body2"
+            sx={{
+              color: 'text.secondary',
+            }}
+          >
             Elegí una opción para seguir.
           </Typography>
         )}
@@ -177,93 +227,114 @@ const EleccionOperacion = ({ actual, onGuardada, esCambio, demo }) => {
   );
 };
 
-const PrimerosPasos = ({ perfil }) => {
+/// `preparacion` dice cuántos recorridos, horarios, pasajeros y enlaces hay (ver GET /hoy): lo
+/// hecho queda marcado y el botón grande es siempre el del primer paso que falta. Compacta, es
+/// una sola tarjeta con ese paso, para cuando los buses ya salen pero falta algo opcional.
+const PrimerosPasosTransporte = ({ perfil, preparacion, compacta }) => {
   const navigate = useNavigate();
   const op = OPERACIONES[perfil.operacion];
   const buses = perfil.vehiculos;
-
+  const pasos = op.pasos.map((paso) => ({
+    clave: paso.titulo,
+    titulo: paso.titulo,
+    detalle: paso.detalle,
+    listo: pasoHecho(paso, preparacion),
+    accion: { texto: 'Empezar', onClick: () => irAlPaso(navigate, paso) },
+  }));
+  const hechos = pasos.filter((x) => x.listo).length;
   return (
-    <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 760 }}>
-      <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 1 }}>
-        <Avatar sx={{ bgcolor: 'primary.main', width: 48, height: 48 }}>
-          <DirectionsBusIcon />
-        </Avatar>
-        <div>
-          <Typography variant="overline" color="text.secondary" lineHeight={1.4}>
-            {op.nombre}
+    <PrimerosPasos
+      compacta={compacta}
+      icono={<DirectionsBusIcon />}
+      etiqueta={op.nombre}
+      titulo={tituloDePasos(pasos, 'Empecemos por tu primer recorrido')}
+      texto={
+        hechos === 0
+          ? `En ${pasos.length} pasos ${op.promesa}`
+          : `Llevás ${hechos} de ${pasos.length}. Podés salir y seguir después.`
+      }
+      // Los buses con el servicio, con nombre: confirma que el contrato quedó bien antes de empezar
+      // a armar nada, y evita el «¿y dónde está mi bus?» del primer día.
+      extra={
+        <Stack
+          direction="row"
+          spacing={1}
+          useFlexGap
+          sx={{
+            flexWrap: 'wrap',
+            mb: 3,
+          }}
+        >
+          <Typography
+            variant="body2"
+            sx={{
+              color: 'text.secondary',
+              alignSelf: 'center',
+            }}
+          >
+            {buses.length === 1
+              ? '1 bus con el servicio:'
+              : `${buses.length} buses con el servicio:`}
           </Typography>
-          <Typography variant="h5" component="h1" fontWeight={600}>
-            Empecemos por tu primer recorrido
-          </Typography>
-        </div>
-      </Stack>
-      <Typography color="text.secondary" sx={{ mb: 2 }}>
-        En {op.pasos.length} pasos {op.promesa}
-      </Typography>
-
-      {/* Los buses con el servicio, con nombre: confirma que el contrato quedó bien antes de
-          empezar a armar nada, y evita el «¿y dónde está mi bus?» del primer día. */}
-      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 3 }}>
-        <Typography variant="body2" color="text.secondary" sx={{ alignSelf: 'center' }}>
-          {buses.length === 1 ? '1 bus con el servicio:' : `${buses.length} buses con el servicio:`}
-        </Typography>
-        {buses.map((b) => (
-          <Chip key={b.id} size="small" icon={<DirectionsBusIcon />} label={b.nombre} />
-        ))}
-      </Stack>
-
-      <Stack spacing={1.5} component="ol" sx={{ listStyle: 'none', p: 0, m: 0 }}>
-        {op.pasos.map((paso, i) => {
-          const destino = seccionesVisibles(perfil.operacion)
-            .flat()
-            .find((s) => s.clave === paso.seccion);
-          return (
-            <Paper key={paso.titulo} component="li" variant="outlined" sx={{ p: 2 }}>
-              <Stack direction="row" spacing={2} alignItems="flex-start">
-                <Avatar
-                  sx={{
-                    width: 32,
-                    height: 32,
-                    fontSize: '0.95rem',
-                    fontWeight: 600,
-                    // El primero es el que toca: los demás esperan su turno sin gritar.
-                    bgcolor: i === 0 ? 'primary.main' : 'action.selected',
-                    color: i === 0 ? 'primary.contrastText' : 'text.primary',
-                  }}
-                >
-                  {i + 1}
-                </Avatar>
-                <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-                  <Typography fontWeight={600}>{paso.titulo}</Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-                    {paso.detalle}
-                  </Typography>
-                  <Button
-                    size="small"
-                    variant={i === 0 ? 'contained' : 'text'}
-                    sx={{ mt: 1.5, ml: i === 0 ? 0 : -0.75 }}
-                    onClick={() => navigate(rutaDe(paso.seccion))}
-                  >
-                    Ir a {destino?.titulo ?? 'la sección'}
-                  </Button>
-                </Box>
-              </Stack>
-            </Paper>
-          );
-        })}
-      </Stack>
-    </Box>
+          {buses.map((b) => (
+            <Chip key={b.id} size="small" icon={<DirectionsBusIcon />} label={b.nombre} />
+          ))}
+        </Stack>
+      }
+      pasos={pasos}
+    />
   );
 };
+
+/// Alertas y reportes salen de los viajes, y sin horario no hay ninguno: en vez de filtros sobre una
+/// lista vacía, se dice qué va a aparecer y cuándo. El botón para seguir lo trae la guía de arriba.
+const SinViajesTodavia = ({ titulo, texto }) => (
+  <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 640 }}>
+    <Typography variant="h5" component="h1" sx={{ fontWeight: 600 }}>
+      {titulo}
+    </Typography>
+    <Typography sx={{ color: 'text.secondary', mt: 0.5 }}>{texto}</Typography>
+  </Box>
+);
+
+/// Al cliente sin tipo de transporte le falta un paso que hace TelConHN. Antes solo leía «estamos
+/// terminando» y quedaba sin nada que hacer: ahora sabe qué falta y tiene cómo pedirlo.
+const FaltaElTipo = () => (
+  <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 640 }}>
+    <Typography variant="h5" component="h1" sx={{ fontWeight: 600 }}>
+      Falta un paso de nuestra parte
+    </Typography>
+    <Typography sx={{ color: 'text.secondary', mt: 0.5, mb: 2 }}>
+      Tenemos que marcar qué transporte manejás —escolar, de personal, ruta pública o turismo— para
+      mostrarte las palabras y los pasos que te sirven. Escribinos y lo dejamos listo.
+    </Typography>
+    <Button
+      variant="contained"
+      startIcon={<WhatsAppIcon />}
+      href={whatsappTelcon(
+        'Hola, quiero empezar a usar Transporte en mi cuenta. Falta marcar qué tipo de transporte manejo.',
+      )}
+      target="_blank"
+      rel="noopener noreferrer"
+    >
+      Escribir a TelConHN
+    </Button>
+  </Box>
+);
 
 /// Una sección que todavía no tiene contenido dice qué va a haber ahí, en vez de mostrar una tabla
 /// sin filas.
 const SeccionVacia = ({ seccion }) => (
   <Stack
-    alignItems="center"
-    textAlign="center"
     spacing={1.5}
-    sx={{ p: 4, maxWidth: 520, mx: 'auto', mt: 4 }}
+    sx={{
+      alignItems: 'center',
+      textAlign: 'center',
+      p: 4,
+      maxWidth: 520,
+      mx: 'auto',
+      mt: 4,
+    }}
   >
     <Avatar sx={{ width: 56, height: 56, bgcolor: 'action.selected', color: 'text.secondary' }}>
       <ConstructionIcon />
@@ -271,7 +342,13 @@ const SeccionVacia = ({ seccion }) => (
     <Typography variant="h6" component="h1">
       {seccion.titulo}
     </Typography>
-    <Typography color="text.secondary">{seccion.descripcion}</Typography>
+    <Typography
+      sx={{
+        color: 'text.secondary',
+      }}
+    >
+      {seccion.descripcion}
+    </Typography>
     <Chip size="small" label="En construcción" variant="outlined" />
   </Stack>
 );
@@ -296,6 +373,9 @@ const TransportePage = () => {
   // `recarga` fuerza volver a pedir el perfil sin cambiar de cliente: después de rearmar una demo
   // cambian hasta los nombres de los buses, y lo que quedó en pantalla ya no es lo que hay.
   const [recarga, setRecarga] = useState(0);
+  // Lo que dice la guía de primeros pasos: si muestra su botón y cuánto hay armado. Las secciones
+  // lo leen para no poner otro botón amarillo al lado del suyo.
+  const [guia, setGuia] = useState({ manda: false, preparacion: null });
 
   useEffectAsync(async () => {
     setPerfil(null);
@@ -321,12 +401,51 @@ const TransportePage = () => {
   // cambia la dirección y no solo lo que se dibuja, para que el menú marque dónde está.
   useEffect(() => {
     if (!perfil || pedida.clave === 'hoy' || viajeId) return;
-    if (requiereCliente || sinServicio || !operacion || !existeSeccion(pedida, operacion)) {
+    if (
+      requiereCliente ||
+      sinServicio ||
+      !operacion ||
+      !existeSeccion(pedida, operacion) ||
+      !puedeVer(pedida.clave, perfil.configura)
+    ) {
       navigate('/transporte', { replace: true });
     }
   }, [perfil, operacion, pedida, navigate, sinServicio, requiereCliente, viajeId]);
 
-  const secciones = useSeccionesTransporte(sinServicio || requiereCliente ? null : operacion);
+  const { puertas, ajustes } = useSeccionesTransporte(
+    sinServicio || requiereCliente ? null : operacion,
+    perfil?.configura,
+  );
+
+  // Lo que se hace desde el «+», con las palabras de la operación.
+  const gente = OPERACIONES[operacion]?.pasajeros;
+  const tareas =
+    operacion && perfil.configura && !sinServicio && !requiereCliente
+      ? [
+          gente && {
+            dibujo: 'persona',
+            titulo: `Agregar un ${gente.singular}`,
+            onClick: () => navigate('/transporte/pasajeros', { state: { nuevo: true } }),
+          },
+          {
+            dibujo: 'conductor',
+            titulo: 'Cambiar quién maneja',
+            onClick: () => navigate('/transporte/conductores'),
+          },
+          {
+            dibujo: 'telefono',
+            titulo: gente
+              ? `Que ${gente.quienes === 'familias' ? 'las' : 'los'} ${gente.quienes} vean el bus`
+              : 'Publicar por dónde va el bus',
+            onClick: () => navigate('/transporte/compartir'),
+          },
+          {
+            dibujo: 'camino',
+            titulo: 'Crear un recorrido',
+            onClick: () => navigate('/transporte/recorridos/nueva'),
+          },
+        ].filter(Boolean)
+      : null;
 
   const guardada = (nueva, resembrada) => {
     if (resembrada) setRecarga((n) => n + 1);
@@ -354,24 +473,45 @@ const TransportePage = () => {
         // Con clave por cliente: cambiar de cliente no arrastra la tarjeta marcada del anterior.
         <EleccionOperacion key={clienteId ?? 'propia'} actual={null} onGuardada={guardada} />
       ) : (
-        <Alert severity="info" sx={{ m: 2 }}>
-          TelConHN está terminando de configurar tu servicio de Transporte. En cuanto quede listo,
-          acá vas a ver tus recorridos.
-        </Alert>
+        <FaltaElTipo />
       );
     } else if (viajeId) {
       contenido = <ViajeDetalle key={viajeId} viajeId={viajeId} puedeEditar={perfil.configura} />;
     } else if (pedida.clave === 'hoy') {
-      // Con viajes de hoy, la tira de cada recorrido; sin viajes, los primeros pasos.
+      // Con viajes de hoy, la tira de cada recorrido; sin recorrido con horario, los primeros
+      // pasos. Hoy decide cuál con lo que le contesta el servidor.
       contenido = (
         <Hoy
           key={clienteId ?? 'propia'}
           perfil={perfil}
-          primerosPasos={<PrimerosPasos perfil={perfil} />}
+          primerosPasos={(preparacion, compacta) => (
+            <PrimerosPasosTransporte
+              perfil={perfil}
+              preparacion={preparacion}
+              compacta={compacta}
+            />
+          )}
         />
       );
     } else if (pedida.clave === 'horarios') {
       contenido = <Turnos key={clienteId ?? 'propia'} perfil={perfil} />;
+    } else if (
+      (pedida.clave === 'alertas' || pedida.clave === 'reportes') &&
+      perfil.configura &&
+      guia.preparacion?.horarios === 0
+    ) {
+      contenido =
+        pedida.clave === 'alertas' ? (
+          <SinViajesTodavia
+            titulo="Todavía no hay nada que vigilar"
+            texto="Las alertas aparecen cuando un bus hace su recorrido en su horario: si se desvía, si pasa una parada de largo o si va más rápido de lo permitido. Primero hace falta un recorrido con bus y hora."
+          />
+        ) : (
+          <SinViajesTodavia
+            titulo="Todavía no hay viajes"
+            texto="Acá vas a ver cómo cumplió cada recorrido, cada bus y cada conductor, para exportar o imprimir. Los reportes empiezan con el primer viaje de un horario."
+          />
+        );
     } else if (pedida.clave === 'alertas' && perfil.configura) {
       contenido = <Alertas key={clienteId ?? 'propia'} puedeEditar={perfil.configura} />;
     } else if (pedida.clave === 'equipos' && perfil.configura) {
@@ -379,9 +519,11 @@ const TransportePage = () => {
     } else if (pedida.clave === 'reportes' && perfil.configura) {
       contenido = <Reportes key={clienteId ?? 'propia'} perfil={perfil} />;
     } else if (pedida.clave === 'conductores') {
-      contenido = <Conductores key={clienteId ?? 'propia'} perfil={perfil} />;
+      contenido = <Conductores key={clienteId ?? 'propia'} perfil={perfil} conductorId={subruta} />;
     } else if (pedida.clave === 'pasajeros' && perfil.configura) {
-      contenido = <Pasajeros key={clienteId ?? 'propia'} operacion={operacion} />;
+      contenido = (
+        <Pasajeros key={clienteId ?? 'propia'} operacion={operacion} pasajeroId={subruta} />
+      );
     } else if (pedida.clave === 'compartir' && perfil.configura) {
       contenido = <Compartir key={clienteId ?? 'propia'} operacion={operacion} />;
     } else if (pedida.clave === 'configuracion' && perfil.configura) {
@@ -403,8 +545,8 @@ const TransportePage = () => {
           )}
           {operacion !== 'linea' && (
             <Abordaje
-              activo={perfil.marcaAbordaje}
-              onCambio={(activo) => setPerfil((p) => ({ ...p, marcaAbordaje: activo }))}
+              perfil={perfil}
+              onCambio={(cambio) => setPerfil((p) => ({ ...p, ...cambio }))}
             />
           )}
         </>
@@ -446,32 +588,22 @@ const TransportePage = () => {
 
   return (
     <LayoutServicio
-      secciones={secciones}
-      // Sin vehículos con el servicio el menú queda solo con «Hoy», que es donde se explica cómo
+      servicio="transporte"
+      // Sin vehículos con el servicio el menú queda solo con «Ahora», que es donde se explica cómo
       // activarlo: una lista de secciones donde no se puede hacer nada invita a recorrerlas.
-      menu={
-        <div data-tour="menu">
-          <TransporteMenu operacion={sinServicio || requiereCliente ? null : operacion} />
-        </div>
-      }
-      breadcrumbs={
-        viajeId
-          ? ['Transporte', 'Viaje']
-          : pedida.clave === 'hoy'
-            ? ['Transporte']
-            : ['Transporte', seccion.titulo]
-      }
+      puertas={puertas}
+      ajustes={ajustes}
+      tareas={tareas}
+      demo={perfil?.demo}
+      onIntroduccion={perfil && operacion && !sinServicio && !requiereCliente ? tour.abrir : null}
+      selector={admin && <SelectorCliente servicio="transporte" cliente={clienteElegido} />}
     >
-      {admin && <SelectorCliente servicio="transporte" cliente={clienteElegido} />}
-      {perfil && operacion && !sinServicio && !requiereCliente && (
-        <BarraIntroduccion demo={perfil.demo} onAbrir={tour.abrir} />
-      )}
       <TourGuiado
         abierto={tour.abierto}
         onCerrar={tour.cerrar}
-        pasos={pasosTransporte({ operacion, configura: perfil?.configura, demo: perfil?.demo })}
+        pasos={pasosTransporte({ operacion, demo: perfil?.demo })}
       />
-      {!perfil && !error && <LinearProgress />}
+      {!perfil && !error && <Espera sx={{ p: 2 }} />}
       {error && (
         <Alert severity="error" sx={{ m: 2 }}>
           {error}
@@ -505,7 +637,19 @@ const TransportePage = () => {
           flexDirection: 'column',
         }}
       >
-        {contenido}
+        {perfil && operacion && !sinServicio && !requiereCliente && !viajeId && (
+          <>
+            {!subruta && <PestanasDePuerta operacion={operacion} configura={perfil.configura} />}
+            {perfil.configura && pedida.clave !== 'hoy' && (
+              <GuiaPasos key={clienteId ?? 'propia'} operacion={operacion} onEstado={setGuia} />
+            )}
+          </>
+        )}
+        <GuiaContext
+          value={perfil?.configura && pedida.clave !== 'hoy' ? guia : { ...guia, manda: false }}
+        >
+          {contenido}
+        </GuiaContext>
       </Box>
     </LayoutServicio>
   );

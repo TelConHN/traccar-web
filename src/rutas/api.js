@@ -29,7 +29,7 @@ const pedir = async (ruta, opciones = {}) => {
     } catch {
       // El cuerpo no era JSON: la respuesta no vino del servicio sino de lo que tiene delante, y
       // ese texto («HTTP 404 Not Found») no le dice nada a quien está usando la pantalla.
-      mensaje = `El servicio no está respondiendo (código ${respuesta.status}). Probá de nuevo en un momento.`;
+      mensaje = `No pudimos conectar con Rutas y Transporte. Esperá un momento y recargá la página; si sigue igual, avisale a soporte de TelConHN (error ${respuesta.status}).`;
     }
     throw new Error(mensaje);
   }

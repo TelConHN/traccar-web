@@ -14,11 +14,6 @@ import { makeStyles } from 'tss-react/mui';
 import {
   Button,
   TextField,
-  List,
-  ListItem,
-  ListItemText,
-  ListItemAvatar,
-  Avatar,
   IconButton,
   Paper,
   Typography,
@@ -35,13 +30,12 @@ import {
   Tooltip,
   LinearProgress,
   useMediaQuery,
-  Stepper,
-  Step,
-  StepLabel,
   Autocomplete,
   MenuItem,
+  Snackbar,
 } from '@mui/material';
 import DeleteIcon from '@mui/icons-material/Delete';
+import EditIcon from '@mui/icons-material/Edit';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import AddIcon from '@mui/icons-material/Add';
@@ -62,7 +56,9 @@ import rutasApi from './api';
 import transporteApi from '../transporte/api';
 import NuevoUsuarioDialog from './NuevoUsuarioDialog';
 import DiaDelVehiculo from './DiaDelVehiculo';
+import { LineaParadas, PasosAsistente } from './visual';
 import PuntoNuevoEnMapa from './PuntoNuevoEnMapa';
+import { comoBoton } from '../servicios/teclado';
 
 const useStyles = makeStyles()((theme) => ({
   contenedor: {
@@ -109,9 +105,8 @@ const useStyles = makeStyles()((theme) => ({
     lineHeight: 1.2,
     fontVariantNumeric: 'tabular-nums',
   },
-  etiqueta: { textTransform: 'uppercase', letterSpacing: '0.08em', fontSize: '0.72rem' },
+  etiqueta: { textTransform: 'uppercase', letterSpacing: '0.08em', fontSize: '0.75rem' },
   tachado: { textDecoration: 'line-through', opacity: 0.7 },
-  numero: { width: 30, height: 30, fontSize: '0.82rem', fontWeight: 600 },
   campos: {
     display: 'grid',
     gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
@@ -137,11 +132,11 @@ const useStyles = makeStyles()((theme) => ({
     borderWidth: 2,
     backgroundColor: theme.palette.action.selected,
   },
-  salida: { backgroundColor: theme.palette.success.main },
-  parada: { backgroundColor: theme.palette.primary.main },
 }));
 
-const hoy = () => new Date().toISOString().slice(0, 10);
+// El día de acá, no el de Londres: con toISOString, después de las 6 de la tarde «hoy» ya era
+// mañana, y el resumen decía «sale hoy» con la fecha del día siguiente.
+const hoy = () => new Date().toLocaleDateString('en-CA');
 
 // Las dos clases de trabajo que hace un vehículo, dichas con un ejemplo en vez de con la
 // palabra técnica. La regla de abajo es la consecuencia práctica: es lo que la persona
@@ -225,10 +220,12 @@ const NUEVO_CONDUCTOR = { id: '__nuevo__', nombre: 'Agregar conductor o encargad
 // Una linea por paso. Es la diferencia entre una pantalla con seis campos y una que se
 // explica sola a alguien que entra por primera vez.
 const AYUDA = [
-  'Tocá el mapa donde tenés que entregar, o buscá el lugar con la lupa. La primera parada es el punto de salida.',
-  'Ponele nombre a la ruta y elegí vehículo, conductor y hora de salida.',
-  'Revisá el orden y despachá: el conductor la ve en su teléfono al instante.',
+  'Tocá el mapa donde tenés que entregar, o elegí un punto guardado. La primera parada es el punto de salida.',
+  'Elegí vehículo, conductor, día y hora de salida. Si se pisa con otra ruta o con su horario, te lo decimos acá.',
+  'Leé el resumen. Si algo no está bien, volvé atrás y cambialo; si está bien, enviala.',
 ];
+
+const PASOS = ['Paradas', 'Quién y cuándo', 'Revisar y enviar'];
 
 const hora = (iso) =>
   iso ? new Date(iso).toLocaleTimeString('es-HN', { hour: '2-digit', minute: '2-digit' }) : '—';
@@ -264,6 +261,8 @@ const finDe = (j) => {
 // arriba y no dentro del componente porque React 19 exige que el render sea puro y `new Date`
 // dentro del cuerpo lo rompe, aunque el resultado dependa solo de los argumentos.
 const salidaEn = (fecha, horaSalida) => new Date(`${fecha}T${horaSalida}:00`);
+
+const yaPaso = (fecha, horaSalida) => salidaEn(fecha, horaSalida) < new Date();
 
 const hhmm = (d) =>
   `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
@@ -351,7 +350,8 @@ const PlanificarRuta = ({
   // «Rutas cargadas», que ahora viene filtrada y paginada: con otro filtro puesto, la línea del
   // día quedaría incompleta sin que nadie lo note.
   const [jornadas, setJornadas] = useState([]);
-  const [fecha, setFecha] = useState(hoy);
+  // Quien arma la ruta después de las 7:30 casi siempre está armando la de mañana.
+  const [fecha, setFecha] = useState(() => (yaPaso(hoy(), '07:30') ? otroDia(hoy()) : hoy()));
   const [horaSalida, setHoraSalida] = useState('07:30');
   // Lo que dejó el último «Ordenar»: cuánto se ahorró contra el orden en que se marcaron.
   //
@@ -370,7 +370,11 @@ const PlanificarRuta = ({
   // Qué quedó anidado y con qué se puede deshacer. Anidar cambia dos cosas de golpe —la hora
   // de salida y el punto de partida— y sin decirlo parecía que el formulario se movía solo.
   const [anidada, setAnidada] = useState(null);
+  // La parada que se está agregando o, si trae `id`, la que se está editando.
   const [nuevo, setNuevo] = useState(null);
+  // Lo último que se quitó, para poder deshacerlo: { texto, seleccion }.
+  const [quitado, setQuitado] = useState(null);
+  const [avisoPunto, setAvisoPunto] = useState('');
   const [vistaPrevia, setVistaPrevia] = useState(null);
   const [calculando, setCalculando] = useState(false);
   const [resultado, setResultado] = useState(null);
@@ -381,6 +385,9 @@ const PlanificarRuta = ({
   // El diálogo de guardar se abrió solo, después de despachar la jornada. Cambia lo que dice:
   // no es lo mismo pedirlo que ofrecerlo.
   const [ofrecida, setOfrecida] = useState(false);
+  // Las paradas de la ruta que se ofrece guardar. Van aparte porque al enviarla la lista de la
+  // pantalla se vacía, y el diálogo se contesta después: sin esto se guardaría una ruta vacía.
+  const [puntosOfrecidos, setPuntosOfrecidos] = useState(null);
   // Cuando se entra desde «Editar» en Mis rutas, guardar actualiza ESA ruta en vez de crear
   // otra igual. Sin esto, corregir una parada dejaba dos rutas casi idénticas en la lista.
   const [plantillaEditada, setPlantillaEditada] = useState(null);
@@ -390,6 +397,9 @@ const PlanificarRuta = ({
   const [busquedaPunto, setBusquedaPunto] = useState('');
   const [libretaCompleta, setLibretaCompleta] = useState(false);
   const [despachadaAviso, setDespachadaAviso] = useState(null);
+  // En qué paso del asistente se está. Lo mueve la persona con «Siguiente» y «Atrás»: cada paso
+  // muestra solo lo suyo, en vez de una columna larga con todo a la vez.
+  const [paso, setPaso] = useState(0);
 
   // Última posición del vehículo elegido, para abrir el mapa donde el cliente trabaja en vez
   // del planisferio completo.
@@ -398,6 +408,7 @@ const PlanificarRuta = ({
   // Pone el punto nuevo en ese lugar, o lo mueve ahí si ya se estaba agregando uno: lo que se
   // escribió (minutos, tamaño, un nombre propio) no se pierde por corregir dónde cayó.
   const ubicarNuevo = async (latitud, longitud) => {
+    if (fijoRef.current) return;
     setNuevo((actual) => ({
       nombre: '',
       sugerido: '',
@@ -423,10 +434,29 @@ const PlanificarRuta = ({
     });
   };
 
+  // El listener del mapa se pone una sola vez; por acá mira lo que hay en la pantalla ahora.
+  const abiertoRef = useRef(false);
+  const paradasRef = useRef([]);
+  const abrirRef = useRef(null);
+  // La parada abierta está en una ruta en camino: el mapa no la mueve.
+  const fijoRef = useRef(false);
+
   // Tocar el mapa propone un punto nuevo ahí. El listener se quita al desmontar: si quedara
   // vivo, volver a esta pantalla abriría el formulario dos veces por cada clic.
   useEffect(() => {
     const alTocar = (e) => {
+      // Sobre una parada que ya está, se abre esa. Con el formulario abierto, tocar el mapa siempre
+      // es mover el punto.
+      if (!abiertoRef.current) {
+        const cerca = paradasRef.current.find((p) => {
+          const q = map.project([p.longitud, p.latitud]);
+          return Math.hypot(q.x - e.point.x, q.y - e.point.y) <= 22;
+        });
+        if (cerca) {
+          abrirRef.current(cerca);
+          return;
+        }
+      }
       ubicarNuevo(e.lngLat.lat, e.lngLat.lng);
       // Tocado con la ciudad entera a la vista, el dedo cae a una cuadra de distancia y el
       // círculo del lugar ni se ve: se acerca una vez al nivel de calle (escala de unos 100 m)
@@ -444,10 +474,16 @@ const PlanificarRuta = ({
   const panelRef = useRef(null);
   const formularioRef = useRef(null);
   const abierto = Boolean(nuevo);
+  const editandoId = nuevo?.id ?? null;
   useEffect(() => {
     if (!abierto) return;
     if (escritorio) {
       panelRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    // Editando se viene de más abajo, desde la lista: se sube hasta el mapa.
+    if (editandoId) {
+      map.getContainer().scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
     // En el teléfono baja toda la página, y el mapa tiene que seguir a la vista para corregir el
@@ -456,7 +492,7 @@ const PlanificarRuta = ({
     if (caja && caja.top > window.innerHeight - 180) {
       formularioRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
-  }, [abierto, escritorio]);
+  }, [abierto, editandoId, escritorio]);
 
   // Con dos o más paradas la ruta se mide sola, sin guardar nada. Va con medio segundo de
   // respiro para no llamar al motor en cada clic mientras se reordena la lista.
@@ -504,6 +540,7 @@ const PlanificarRuta = ({
     setResultado(null);
     setTrazo([]);
     setAhorro(null);
+    setPaso(0);
     onPrecargaUsada?.();
   }, [precarga, onPrecargaUsada]);
 
@@ -664,19 +701,62 @@ const PlanificarRuta = ({
     limpiarCalculo();
   };
 
+  /// Tocar una parada —en la lista o en el mapa— lleva a ella y la deja lista para corregir.
+  const abrirParada = (p) => {
+    setNuevo({
+      id: p.id,
+      nombre: p.nombre,
+      sugerido: '',
+      minutosEnSitio: p.minutosEnSitio,
+      radioMetros: p.radioMetros,
+      latitud: p.latitud,
+      longitud: p.longitud,
+      buscandoNombre: false,
+    });
+    map.easeTo({
+      center: [p.longitud, p.latitud],
+      zoom: Math.max(map.getZoom(), 16),
+      duration: 500,
+    });
+  };
+
+  const quitar = (p) => {
+    setQuitado({ texto: `Se quitó ${p.nombre} de la ruta.`, seleccion });
+    setSeleccion((s) => s.filter((x) => x !== p.id));
+    setNuevo(null);
+    limpiarCalculo();
+  };
+
   const guardarNuevo = async () => {
     setOcupado(true);
+    setError('');
     try {
-      const punto = await rutasApi.crearPunto({
+      const datos = {
         nombre: nuevo.nombre.trim(),
         latitud: nuevo.latitud,
         longitud: nuevo.longitud,
         minutosEnSitio: Number(nuevo.minutosEnSitio),
         radioMetros: Number(nuevo.radioMetros),
-      });
+      };
+      if (nuevo.id) {
+        const punto = await rutasApi.editarPunto(nuevo.id, datos);
+        if (punto.rutasSinEnviar > 0) {
+          setAvisoPunto(
+            `${punto.nombre} también está en ${punto.rutasSinEnviar === 1 ? 'una ruta guardada sin enviar, que conserva' : `${punto.rutasSinEnviar} rutas guardadas sin enviar, que conservan`} el camino de antes. Conviene volver a armarla antes de mandarla.`,
+          );
+        }
+        setNuevo(null);
+        limpiarCalculo();
+        await onCambio();
+        // Son las mismas paradas, pero hay que volver a medir el camino y las horas.
+        setSeleccion((s) => [...s]);
+        return;
+      }
+      const punto = await rutasApi.crearPunto(datos);
       setSeleccion((s) => [...s, punto.id]);
       setNuevo(null);
       limpiarCalculo();
+      setPaso(0);
       await onCambio();
     } catch (e) {
       setError(e.message);
@@ -722,26 +802,30 @@ const PlanificarRuta = ({
       );
       if (!yaGuardada && !plantillaEditada) {
         setOfrecida(true);
+        setPuntosOfrecidos(jornada.paradas.map((p) => p.punto.id));
         setGuardarPlantilla(nombre.trim() || '');
       }
       await onCambio();
+      return jornada;
     } catch (e) {
       setError(e.message);
+      return null;
     } finally {
       setOcupado(false);
     }
   };
 
-  const despachar = async () => {
+  const despachar = async (jornada = resultado) => {
     setOcupado(true);
     try {
-      await rutasApi.despachar(resultado.id);
+      await rutasApi.despachar(jornada.id);
       setDespachadaAviso(
-        `«${resultado.nombre || nombre.trim() || 'La ruta'}» salió${conductor ? ': el conductor ya la ve en su teléfono.' : '. Queda vigilada por GPS.'}`,
+        `«${jornada.nombre || nombre.trim() || 'La ruta'}» salió${conductor ? ': el conductor ya la ve en su teléfono.' : '. Queda vigilada por GPS.'}`,
       );
       setSeleccion([]);
       setNombre('');
       limpiarCalculo();
+      setPaso(0);
       await onCambio();
     } catch (e) {
       setError(e.message);
@@ -750,14 +834,35 @@ const PlanificarRuta = ({
     }
   };
 
+  // El último paso hace las dos cosas de un toque: guardar y enviar. Antes eran dos botones
+  // seguidos, y quien guardaba creía que la ruta ya había salido.
+  const guardarYEnviar = async () => {
+    const jornada = await crear();
+    if (jornada) await despachar(jornada);
+  };
+
   // Numerados y en color: la diferencia entre «unos puntos en un mapa» y una ruta que se lee
   // de un vistazo. La salida va en otro color porque es la bodega, no una entrega.
-  const marcadores = elegidos.map((p, i) => ({
-    latitude: p.latitud,
-    longitude: p.longitud,
-    image: i === 0 ? 'default-success' : 'default-info',
-    title: String(i + 1),
-  }));
+  const marcadores = elegidos
+    .map((p, i) => ({
+      id: p.id,
+      latitude: p.latitud,
+      longitude: p.longitud,
+      image: i === 0 ? 'default-success' : 'default-info',
+      title: String(i + 1),
+    }))
+    // La que se edita ya está en rojo, y se puede haber movido.
+    .filter((m) => m.id !== editandoId);
+
+  // Con la ruta ya guardada no se tocan las paradas: el plan que se va a enviar es ese.
+  const puedeEditar = !resultado;
+  const fijo = Boolean(porId[editandoId]?.enCamino);
+  useEffect(() => {
+    fijoRef.current = fijo;
+    abiertoRef.current = abierto;
+    paradasRef.current = puedeEditar ? elegidos : [];
+    abrirRef.current = abrirParada;
+  });
 
   // La cámara se mueve solo cuando hace falta: si alguna parada quedó fuera de la vista (se cargó
   // una ruta guardada, se ordenó, se eligió de la libreta). Agregar una tocando el mapa no la
@@ -855,7 +960,24 @@ const PlanificarRuta = ({
   // ruta se le pasa de la hora. Es también lo que deja ver el tiempo trabajado de más.
   const conductorElegido = perfil.conductores.find((c) => c.id === conductor) ?? null;
   const fuera = fueraDeHorario(fecha, horaSalida, minutos, conductorElegido);
-  const paso = resultado ? 2 : seleccion.length >= 2 ? 1 : 0;
+
+  // La ruta dicha en una frase, como se la contaría uno por teléfono al conductor. Si algo está
+  // mal —el día, la hora, el vehículo— se nota leyéndola, sin revisar campo por campo.
+  const entregas = Math.max(0, elegidos.length - 1);
+  const vehiculoNombre = perfil.vehiculos.find((v) => v.id === vehiculo)?.nombre ?? 'el vehículo';
+  const resumen = elegidos.length
+    ? `${conductorElegido ? conductorElegido.nombre : 'La ruta'} sale ${
+        fecha === hoy() ? 'hoy' : `el ${diaCorto(fecha)}`
+      } a las ${horaSalida} desde ${elegidos[0].nombre}, en ${vehiculoNombre}. ${
+        tipo === 'paquetes'
+          ? `Hace ${entregas} ${entregas === 1 ? 'entrega' : 'entregas'}`
+          : `Visita ${entregas} ${entregas === 1 ? 'lugar' : 'lugares'}`
+      }${
+        regreso
+          ? ` y ${tipo === 'paquetes' || vuelveAlOrigen ? 'vuelve' : 'termina'} a las ${regreso}`
+          : ''
+      }${km != null ? `: ${km} km en total.` : '.'}`
+    : '';
 
   const libreta = puntos.filter(
     (p) =>
@@ -875,11 +997,39 @@ const PlanificarRuta = ({
             <Paper variant="outlined" className={classes.puntoNuevo} ref={formularioRef}>
               <Stack spacing={2}>
                 <div>
-                  <Typography variant="subtitle1">Parada nueva</Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    ¿Cayó mal? Arrastrá el punto rojo o tocá otro lugar del mapa. El círculo es
-                    donde se va a buscar la llegada.
+                  <Typography variant="subtitle1">
+                    {nuevo.id
+                      ? `Editar la parada ${elegidos.findIndex((p) => p.id === nuevo.id) + 1}`
+                      : 'Parada nueva'}
                   </Typography>
+                  <Typography
+                    variant="body2"
+                    sx={{
+                      color: 'text.secondary',
+                    }}
+                  >
+                    {!fijo &&
+                      '¿Cayó mal? Arrastrá el punto rojo o tocá otro lugar del mapa. El círculo es donde se va a buscar la llegada. '}
+                    {nuevo.id &&
+                      'Es un punto guardado: el cambio vale también para las próximas rutas.'}
+                  </Typography>
+                  {/* Antes de que lo intente, no como error al guardar. */}
+                  {fijo && (
+                    <Alert severity="info" sx={{ mt: 1 }}>
+                      Hay una ruta en camino que pasa por acá, así que ahora no se puede mover ni
+                      cambiar su tamaño: el sistema no sabría si el conductor llegó. El nombre y los
+                      minutos sí. Cuando esa ruta termine, la movés.
+                    </Alert>
+                  )}
+                  {!fijo && nuevo.id && porId[nuevo.id]?.rutasSinEnviar > 0 && (
+                    <Alert severity="info" sx={{ mt: 1 }}>
+                      También está en{' '}
+                      {porId[nuevo.id].rutasSinEnviar === 1
+                        ? 'una ruta guardada sin enviar'
+                        : `${porId[nuevo.id].rutasSinEnviar} rutas guardadas sin enviar`}
+                      . Si la movés, conviene volver a armarla antes de mandarla.
+                    </Alert>
+                  )}
                 </div>
                 <TextField
                   label="Nombre"
@@ -887,11 +1037,15 @@ const PlanificarRuta = ({
                   fullWidth
                   // En un teléfono, abrir el teclado taparía el mapa justo cuando hay que mirar
                   // si el punto cayó bien.
-                  autoFocus={escritorio}
+                  autoFocus={escritorio && !nuevo.id}
                   placeholder={nuevo.buscandoNombre ? 'Buscando el nombre del lugar...' : ''}
                   value={nuevo.nombre}
                   onChange={(e) => setNuevo({ ...nuevo, nombre: e.target.value })}
-                  helperText="Lo sugiere el mapa; cambialo por el nombre con el que vos lo conocés."
+                  helperText={
+                    nuevo.id
+                      ? undefined
+                      : 'Lo sugiere el mapa; cambialo por el nombre con el que vos lo conocés.'
+                  }
                 />
                 <TextField
                   label="Minutos en el punto"
@@ -910,6 +1064,7 @@ const PlanificarRuta = ({
                   label="Tamaño del lugar"
                   size="small"
                   fullWidth
+                  disabled={fijo}
                   value={nuevo.radioMetros}
                   onChange={(e) => setNuevo({ ...nuevo, radioMetros: e.target.value })}
                   helperText="Pasar cerca o quedar en una cola no cuenta: tiene que estacionarse o apagar el motor."
@@ -919,15 +1074,36 @@ const PlanificarRuta = ({
                       {t.texto}
                     </MenuItem>
                   ))}
+                  {!TAMANOS.some((t) => t.metros === Number(nuevo.radioMetros)) && (
+                    <MenuItem value={nuevo.radioMetros}>{nuevo.radioMetros} metros</MenuItem>
+                  )}
                 </TextField>
-                <Stack direction="row" spacing={1} justifyContent="flex-end">
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  sx={{
+                    justifyContent: 'flex-end',
+                  }}
+                >
+                  {/* En la otra punta, lejos de «Guardar»: no se toca sin querer. */}
+                  {nuevo.id && (
+                    <Button
+                      color="error"
+                      startIcon={<DeleteIcon />}
+                      disabled={ocupado}
+                      onClick={() => quitar(porId[nuevo.id])}
+                      sx={{ mr: 'auto !important' }}
+                    >
+                      Quitar
+                    </Button>
+                  )}
                   <Button onClick={() => setNuevo(null)}>Cancelar</Button>
                   <Button
                     variant="contained"
                     onClick={guardarNuevo}
                     disabled={ocupado || !nuevo.nombre?.trim()}
                   >
-                    Agregar parada
+                    {nuevo.id ? 'Guardar' : 'Agregar parada'}
                   </Button>
                 </Stack>
               </Stack>
@@ -936,37 +1112,26 @@ const PlanificarRuta = ({
 
           {/* Tres pasos, y el que va en curso resaltado. La pantalla tiene un mapa, una lista
               y seis campos: sin decir en qué orden se usan, el cliente no adivina. */}
-          <Stepper activeStep={paso} sx={{ px: 0 }}>
-            <Step>
-              <StepLabel
-                slotProps={{ label: { sx: { fontSize: { xs: '0.8125rem', md: '0.76rem' } } } }}
-              >
-                Paradas
-              </StepLabel>
-            </Step>
-            <Step>
-              <StepLabel
-                slotProps={{ label: { sx: { fontSize: { xs: '0.8125rem', md: '0.76rem' } } } }}
-              >
-                Datos
-              </StepLabel>
-            </Step>
-            <Step>
-              <StepLabel
-                slotProps={{ label: { sx: { fontSize: { xs: '0.8125rem', md: '0.76rem' } } } }}
-              >
-                Despachar
-              </StepLabel>
-            </Step>
-          </Stepper>
+          <PasosAsistente pasos={PASOS} actual={paso} />
 
-          <Typography variant="body2" color="text.secondary">
+          <Typography
+            variant="body2"
+            sx={{
+              color: 'text.secondary',
+            }}
+          >
             {AYUDA[paso]}
           </Typography>
 
           {error && (
             <Alert severity="error" onClose={() => setError('')}>
               {error}
+            </Alert>
+          )}
+
+          {avisoPunto && (
+            <Alert severity="warning" onClose={() => setAvisoPunto('')}>
+              {avisoPunto}
             </Alert>
           )}
 
@@ -985,130 +1150,163 @@ const PlanificarRuta = ({
             </Alert>
           )}
 
-          <Typography variant="subtitle1" fontWeight={600}>
-            Paradas
-          </Typography>
-          <Paper variant="outlined">
-            <List dense disablePadding>
-              {elegidos.map((p, i) => (
-                <ListItem
-                  key={p.id}
-                  divider={i < elegidos.length - 1}
-                  secondaryAction={
-                    <>
-                      {!resultado && (
-                        <Tooltip title="Subir">
-                          <span>
-                            <IconButton
-                              size="small"
-                              onClick={() => mover(i, -1)}
-                              disabled={i === 0}
-                            >
-                              <ArrowUpwardIcon fontSize="small" />
-                            </IconButton>
-                          </span>
-                        </Tooltip>
-                      )}
-                      {!resultado && (
-                        <Tooltip title="Bajar">
-                          <span>
-                            <IconButton
-                              size="small"
-                              onClick={() => mover(i, 1)}
-                              disabled={i === elegidos.length - 1}
-                            >
-                              <ArrowDownwardIcon fontSize="small" />
-                            </IconButton>
-                          </span>
-                        </Tooltip>
-                      )}
-                      <Tooltip title="Quitar de la ruta">
-                        <IconButton
-                          size="small"
-                          onClick={() => {
-                            setSeleccion((s) => s.filter((x) => x !== p.id));
-                            limpiarCalculo();
-                          }}
-                        >
-                          <DeleteIcon fontSize="small" />
-                        </IconButton>
-                      </Tooltip>
-                    </>
-                  }
+          {paso === 2 && (
+            <Paper variant="outlined" sx={{ p: 2 }}>
+              <Typography
+                variant="subtitle2"
+                sx={{
+                  color: 'text.secondary',
+                }}
+              >
+                {resultado ? 'Guardada, todavía sin enviar' : 'Así queda la ruta'}
+              </Typography>
+              <Typography sx={{ mt: 0.5, fontSize: '1.25rem', lineHeight: 1.45 }}>
+                {resumen}
+              </Typography>
+              {yaPaso(fecha, horaSalida) && (
+                <Typography variant="body2" sx={{ color: 'warning.main', mt: 1 }}>
+                  Esa hora de salida ya pasó. Si no salió todavía, volvé atrás y cambiala.
+                </Typography>
+              )}
+              {!conductor && (
+                <Typography
+                  variant="body2"
+                  sx={{
+                    color: 'warning.main',
+                    mt: 1,
+                  }}
                 >
-                  <ListItemAvatar sx={{ minWidth: 46 }}>
-                    <Avatar
-                      className={cx(classes.numero, i === 0 ? classes.salida : classes.parada)}
-                    >
-                      {i + 1}
-                    </Avatar>
-                  </ListItemAvatar>
-                  {/* Margen para las tres acciones de la derecha (subir, bajar, quitar). La
-                      lista reserva lugar para UNA; con tres, el texto quedaba debajo de las
-                      flechas y «llega 08:04» se leía «llega 08:0↑». */}
-                  <ListItemText
-                    sx={{ mr: resultado ? 0 : 8 }}
-                    primary={
-                      i === 0 ? (
-                        <>
-                          {p.nombre}
-                          <Chip
-                            size="small"
-                            label="Salida"
-                            color="success"
-                            variant="outlined"
-                            sx={{
-                              ml: 1,
-                              height: { xs: 24, md: 20 },
-                              fontSize: { xs: '0.75rem', md: '0.6875rem' },
-                            }}
-                          />
-                        </>
-                      ) : (
-                        p.nombre
-                      )
-                    }
-                    secondary={
-                      i === 0
-                        ? `Sale ${horaDe(p.id) ?? horaSalida}${
-                            viajeHasta(elegidos[1]?.id)
-                              ? ` · ${viajeHasta(elegidos[1].id)} min hasta la primera parada`
-                              : ''
-                          }`
-                        : horaDe(p.id)
-                          ? `${viajeHasta(p.id)} min de viaje · llega ${horaDe(p.id)} · se va ${horaMasMin(fecha, horaDe(p.id), p.minutosEnSitio)}`
-                          : `${p.minutosEnSitio} min en el punto`
-                    }
-                  />
-                </ListItem>
-              ))}
-              {regreso && elegidos.length >= 2 && (
-                <ListItem>
-                  <ListItemAvatar sx={{ minWidth: 46 }}>
-                    <Avatar className={cx(classes.numero, classes.salida)}>
-                      <FlagIcon fontSize="small" />
-                    </Avatar>
-                  </ListItemAvatar>
-                  <ListItemText
-                    primary={`Regresa a ${elegidos[0].nombre}`}
-                    secondary={`Llega ${regreso} · el vehículo queda libre`}
-                  />
-                </ListItem>
+                  No tiene conductor: queda vigilada por GPS, pero nadie la ve en su teléfono.
+                </Typography>
               )}
-              {elegidos.length === 0 && (
-                <ListItem>
-                  <ListItemText
-                    primary="Todavía no agregaste paradas"
-                    secondary="Cada punto que agregues queda guardado para las próximas rutas."
-                  />
-                </ListItem>
+            </Paper>
+          )}
+
+          {paso !== 1 && (
+            <Typography
+              variant="subtitle1"
+              sx={{
+                fontWeight: 600,
+              }}
+            >
+              Paradas
+            </Typography>
+          )}
+          {paso !== 1 && (
+            <Paper variant="outlined" sx={{ p: 2 }}>
+              {elegidos.length === 0 ? (
+                <>
+                  <Typography
+                    sx={{
+                      fontWeight: 600,
+                    }}
+                  >
+                    Todavía no agregaste paradas
+                  </Typography>
+                  <Typography
+                    variant="body2"
+                    sx={{
+                      color: 'text.secondary',
+                    }}
+                  >
+                    Cada punto que agregues queda guardado para las próximas rutas.
+                  </Typography>
+                </>
+              ) : (
+                <LineaParadas
+                  elegida={editandoId}
+                  onElegir={
+                    puedeEditar
+                      ? (clave) => abrirParada(porId[clave === 'regreso' ? elegidos[0].id : clave])
+                      : undefined
+                  }
+                  items={[
+                    ...elegidos.map((p, i) => ({
+                      clave: p.id,
+                      estado: i === 0 ? 'salida' : 'pendiente',
+                      titulo: p.nombre,
+                      detalle:
+                        i === 0
+                          ? `De aquí sale · ${horaDe(p.id) ?? horaSalida}${
+                              viajeHasta(elegidos[1]?.id)
+                                ? ` · ${viajeHasta(elegidos[1].id)} min hasta la primera parada`
+                                : ''
+                            }`
+                          : horaDe(p.id)
+                            ? `${viajeHasta(p.id)} min de viaje · llega ${horaDe(p.id)} · se va ${horaMasMin(fecha, horaDe(p.id), p.minutosEnSitio)}`
+                            : `${p.minutosEnSitio} min en el punto`,
+                      derecha: (
+                        <Stack direction="row" spacing={0}>
+                          {!resultado && (
+                            <Tooltip title="Subir">
+                              <span>
+                                <IconButton
+                                  aria-label={`Subir ${p.nombre}`}
+                                  onClick={() => mover(i, -1)}
+                                  disabled={i === 0}
+                                >
+                                  <ArrowUpwardIcon fontSize="small" />
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+                          )}
+                          {!resultado && (
+                            <Tooltip title="Bajar">
+                              <span>
+                                <IconButton
+                                  aria-label={`Bajar ${p.nombre}`}
+                                  onClick={() => mover(i, 1)}
+                                  disabled={i === elegidos.length - 1}
+                                >
+                                  <ArrowDownwardIcon fontSize="small" />
+                                </IconButton>
+                              </span>
+                            </Tooltip>
+                          )}
+                          {/* Quitarla está adentro de «Editar» y no acá: al lado de las flechas se
+                              borraba una parada queriendo moverla. */}
+                          {resultado ? (
+                            <Tooltip title="Quitar de la ruta">
+                              <IconButton
+                                aria-label={`Quitar ${p.nombre}`}
+                                onClick={() => quitar(p)}
+                              >
+                                <DeleteIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          ) : (
+                            <Tooltip title="Editar o quitar">
+                              <IconButton
+                                aria-label={`Editar ${p.nombre}`}
+                                onClick={() => abrirParada(p)}
+                              >
+                                <EditIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          )}
+                        </Stack>
+                      ),
+                    })),
+                    ...(regreso && elegidos.length >= 2
+                      ? [
+                          {
+                            clave: 'regreso',
+                            estado: 'salida',
+                            numero: <FlagIcon fontSize="small" />,
+                            titulo: `Regresa a ${elegidos[0].nombre}`,
+                            detalle: `Llega ${regreso} · el vehículo queda libre`,
+                          },
+                        ]
+                      : []),
+                  ]}
+                />
               )}
-            </List>
-          </Paper>
+            </Paper>
+          )}
 
           {/* Qué pasó al ordenar. Si el orden ya era el mejor, también se dice: si no, parece
               que el botón no hizo nada. */}
-          {ahorro && !resultado && (
+          {paso === 0 && ahorro && !resultado && (
             <Typography variant="caption" color={hayAhorro ? 'success.main' : 'text.secondary'}>
               {hayAhorro
                 ? `Ordenada: ${ahorro.km} km menos que en el orden en que las marcaste. La salida quedó primera.`
@@ -1116,8 +1314,15 @@ const PlanificarRuta = ({
             </Typography>
           )}
 
-          {seleccion.length > 0 && (
-            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+          {paso === 0 && seleccion.length > 0 && (
+            <Stack
+              direction="row"
+              spacing={1}
+              useFlexGap
+              sx={{
+                flexWrap: 'wrap',
+              }}
+            >
               {/* Con menos de tres no hay nada que ordenar: la primera es la salida y no se mueve. */}
               {seleccion.length >= 3 && !resultado && (
                 <Tooltip title="La parada 1 es la salida y no se mueve. Las demás se acomodan por el camino más corto.">
@@ -1133,64 +1338,108 @@ const PlanificarRuta = ({
               )}
               <Button
                 onClick={() => {
+                  setQuitado({ texto: 'Se quitaron todas las paradas.', seleccion });
                   setSeleccion([]);
+                  setNuevo(null);
                   limpiarCalculo();
                 }}
                 disabled={ocupado}
               >
-                Limpiar
+                Quitar todas
               </Button>
             </Stack>
           )}
 
           {/* Las cifras de la jornada. Aparecen con la segunda parada: responden «¿cuánto me
               cuesta este día?» antes de comprometerse con nada. */}
-          {(vistaPrevia || resultado) && (
+          {paso !== 1 && (vistaPrevia || resultado) && (
             <Paper variant="outlined">
               {calculando && <LinearProgress />}
               <div className={classes.cifras}>
                 <div className={classes.cifra}>
-                  <Typography className={classes.etiqueta} color="text.secondary">
+                  <Typography
+                    className={classes.etiqueta}
+                    sx={{
+                      color: 'text.secondary',
+                    }}
+                  >
                     Distancia
                   </Typography>
                   <Typography className={classes.valor}>{km} km</Typography>
                   {hayAhorro && (
                     <Typography
                       variant="caption"
-                      color="text.secondary"
                       className={classes.tachado}
+                      sx={{
+                        color: 'text.secondary',
+                      }}
                     >
                       {ahorro.antesKm} km en tu orden
                     </Typography>
                   )}
                 </div>
                 <div className={classes.cifra}>
-                  <Typography className={classes.etiqueta} color="text.secondary">
+                  <Typography
+                    className={classes.etiqueta}
+                    sx={{
+                      color: 'text.secondary',
+                    }}
+                  >
                     En ruta
                   </Typography>
                   <Typography className={classes.valor}>{duracion(minutos)}</Typography>
-                  <Typography variant="caption" color="text.secondary">
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      color: 'text.secondary',
+                    }}
+                  >
                     incluye el tiempo en cada punto
                   </Typography>
                 </div>
                 <div className={classes.cifra}>
-                  <Typography className={classes.etiqueta} color="text.secondary">
+                  <Typography
+                    className={classes.etiqueta}
+                    sx={{
+                      color: 'text.secondary',
+                    }}
+                  >
                     Regreso
                   </Typography>
                   <Typography className={classes.valor}>{regreso ?? '—'}</Typography>
-                  <Typography variant="caption" color="text.secondary">
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      color: 'text.secondary',
+                    }}
+                  >
                     el vehículo queda libre
                   </Typography>
                 </div>
                 {hayAhorro && (
                   <div className={classes.cifra}>
-                    <Typography className={classes.etiqueta} color="success.main">
+                    <Typography
+                      className={classes.etiqueta}
+                      sx={{
+                        color: 'success.main',
+                      }}
+                    >
                       Ahorro
                     </Typography>
-                    <Typography className={cx(classes.valor)} color="success.main">
+                    <Typography
+                      className={cx(classes.valor)}
+                      sx={{
+                        color: 'success.main',
+                      }}
+                    >
                       −{ahorro.km} km
                     </Typography>
-                    <Typography variant="caption" color="success.main">
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: 'success.main',
+                      }}
+                    >
                       {ahorro.min > 0 ? `${ahorro.min} min menos` : 'mismo tiempo'}
                     </Typography>
                   </div>
@@ -1201,10 +1450,17 @@ const PlanificarRuta = ({
 
           {/* Las dos formas rápidas de agregar paradas, junto a la lista: antes estaban al final de
               todo, debajo del botón de guardar, y nadie las encontraba. */}
-          {(plantillas.length > 0 || seleccion.length >= 2) && (
+          {paso === 0 && (plantillas.length > 0 || seleccion.length >= 2) && (
             <>
               <Typography variant="subtitle2">Rutas guardadas</Typography>
-              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+              <Stack
+                direction="row"
+                spacing={1}
+                useFlexGap
+                sx={{
+                  flexWrap: 'wrap',
+                }}
+              >
                 {plantillas.map((pl) => (
                   <Chip
                     key={pl.id}
@@ -1230,11 +1486,22 @@ const PlanificarRuta = ({
             </>
           )}
 
-          {puntos.length > 0 && (
+          {paso === 0 && puntos.length > 0 && (
             <>
-              <Stack direction="row" spacing={1} alignItems="baseline">
+              <Stack
+                direction="row"
+                spacing={1}
+                sx={{
+                  alignItems: 'baseline',
+                }}
+              >
                 <Typography variant="subtitle2">Puntos guardados</Typography>
-                <Typography variant="caption" color="text.secondary">
+                <Typography
+                  variant="caption"
+                  sx={{
+                    color: 'text.secondary',
+                  }}
+                >
                   tocá uno para agregarlo
                 </Typography>
               </Stack>
@@ -1250,7 +1517,14 @@ const PlanificarRuta = ({
                   }}
                 />
               )}
-              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+              <Stack
+                direction="row"
+                spacing={1}
+                useFlexGap
+                sx={{
+                  flexWrap: 'wrap',
+                }}
+              >
                 {libretaVisible.map((p) => (
                   <Chip
                     key={p.id}
@@ -1273,314 +1547,446 @@ const PlanificarRuta = ({
             </>
           )}
 
-          <Divider />
-          <Typography variant="subtitle1" fontWeight={600}>
-            Datos de la ruta
-          </Typography>
-          {/* Lo primero que hay que saber de una ruta, porque cambia todo lo demás.
-              Van como dos tarjetas y no como un interruptor con dos palabras: «paquetes» y
-              «recorrido» no le dicen nada a quien entra por primera vez — el ejemplo sí. */}
-          <Typography variant="subtitle2">¿Qué va a hacer el vehículo?</Typography>
-          <div className={classes.tipos}>
-            {TIPOS.map((t) => (
-              <Paper
-                key={t.clave}
-                variant="outlined"
-                className={cx(classes.tipo, tipo === t.clave && classes.tipoElegido)}
-                onClick={() => {
-                  setTipo(t.clave);
-                  limpiarCalculo();
+          {paso === 1 && (
+            <>
+              <Typography
+                variant="subtitle1"
+                sx={{
+                  fontWeight: 600,
                 }}
               >
-                <Typography variant="subtitle2">{t.titulo}</Typography>
-                <Typography variant="caption" color="text.secondary" display="block">
-                  {t.ejemplo}
-                </Typography>
-                <Typography variant="caption" color="text.secondary" display="block">
-                  {t.regla}
-                </Typography>
-              </Paper>
-            ))}
-          </div>
-          {tipo === 'recorrido' && (
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={vuelveAlOrigen}
-                  onChange={(e) => {
-                    setVuelveAlOrigen(e.target.checked);
-                    limpiarCalculo();
-                  }}
+                Datos de la ruta
+              </Typography>
+              {/* Lo primero que hay que saber de una ruta, porque cambia todo lo demás.
+              Van como dos tarjetas y no como un interruptor con dos palabras: «paquetes» y
+              «recorrido» no le dicen nada a quien entra por primera vez — el ejemplo sí. */}
+              <Typography variant="subtitle2">¿Qué va a hacer el vehículo?</Typography>
+              <div className={classes.tipos}>
+                {TIPOS.map((t) => (
+                  <Paper
+                    key={t.clave}
+                    variant="outlined"
+                    className={cx(classes.tipo, tipo === t.clave && classes.tipoElegido)}
+                    aria-pressed={tipo === t.clave}
+                    {...comoBoton(() => {
+                      setTipo(t.clave);
+                      limpiarCalculo();
+                    })}
+                  >
+                    <Typography variant="subtitle2">{t.titulo}</Typography>
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: 'text.secondary',
+                        display: 'block',
+                      }}
+                    >
+                      {t.ejemplo}
+                    </Typography>
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: 'text.secondary',
+                        display: 'block',
+                      }}
+                    >
+                      {t.regla}
+                    </Typography>
+                  </Paper>
+                ))}
+              </div>
+              {tipo === 'recorrido' && (
+                <FormControlLabel
+                  control={
+                    <Switch
+                      checked={vuelveAlOrigen}
+                      onChange={(e) => {
+                        setVuelveAlOrigen(e.target.checked);
+                        limpiarCalculo();
+                      }}
+                    />
+                  }
+                  label="Vuelve al origen al terminar"
                 />
-              }
-              label="Vuelve al origen al terminar"
-            />
-          )}
+              )}
 
-          <div className={classes.campos}>
-            <TextField
-              size="small"
-              className={classes.anchoCompleto}
-              label="Nombre de la ruta"
-              placeholder="Reparto Norte"
-              value={nombre}
-              onChange={(e) => setNombre(e.target.value)}
-              helperText="Para reconocerla mañana y volver a usarla"
-            />
-            <Autocomplete
-              size="small"
-              options={perfil.vehiculos}
-              getOptionLabel={(o) => o.nombre ?? ''}
-              isOptionEqualToValue={(o, v) => o.id === v.id}
-              value={perfil.vehiculos.find((v) => v.id === vehiculo) ?? null}
-              onChange={(_e, v) => setVehiculo(v?.id ?? '')}
-              renderInput={(params) => <TextField {...params} label="Vehículo" />}
-            />
-            {/* Crear un conductor vive DENTRO del selector, como última opción de la lista.
+              <div className={classes.campos}>
+                <TextField
+                  size="small"
+                  className={classes.anchoCompleto}
+                  label="Nombre de la ruta"
+                  placeholder="Reparto Norte"
+                  value={nombre}
+                  onChange={(e) => setNombre(e.target.value)}
+                  helperText="Para reconocerla mañana y volver a usarla"
+                />
+                <Autocomplete
+                  size="small"
+                  options={perfil.vehiculos}
+                  getOptionLabel={(o) => o.nombre ?? ''}
+                  isOptionEqualToValue={(o, v) => o.id === v.id}
+                  value={perfil.vehiculos.find((v) => v.id === vehiculo) ?? null}
+                  onChange={(_e, v) => setVehiculo(v?.id ?? '')}
+                  renderInput={(params) => <TextField {...params} label="Vehículo" />}
+                />
+                {/* Crear un conductor vive DENTRO del selector, como última opción de la lista.
                 Antes era un botón de ancho completo entre los campos: una barra grande que
                 competía con el vehículo y la fecha para algo que se hace una vez al mes. */}
-            <Autocomplete
-              size="small"
-              // Solo conductores: la lista de la cuenta trae también a los encargados, que no
-              // manejan, y el servidor rechaza asignarle una ruta a uno.
-              // Los libres primero: es a quien se está buscando.
-              options={[
-                ...perfil.conductores
-                  .filter((c) => c.rol === 'conductor')
-                  .sort(
-                    (x, y) =>
-                      (ORDEN_DISPO[estadoDe(x.id)?.estado] ?? 1) -
-                      (ORDEN_DISPO[estadoDe(y.id)?.estado] ?? 1),
-                  ),
-                NUEVO_CONDUCTOR,
-              ]}
-              getOptionLabel={(o) => o.nombre ?? ''}
-              isOptionEqualToValue={(o, v) => o.id === v.id}
-              value={perfil.conductores.find((c) => c.id === conductor) ?? null}
-              onChange={(_e, v) => {
-                if (v?.id === NUEVO_CONDUCTOR.id) {
-                  setNuevoConductor(true);
-                  return;
-                }
-                setConductor(v?.id ?? '');
-              }}
-              renderOption={(props, o) => {
-                const { key, ...resto } = props;
-                return o.id === NUEVO_CONDUCTOR.id ? (
-                  <li key={key} {...resto} style={{ gap: 8 }}>
-                    <PersonAddIcon fontSize="small" color="primary" />
-                    <Typography variant="body2" color="primary">
-                      {o.nombre}
-                    </Typography>
-                  </li>
-                ) : (
-                  <li key={key} {...resto} style={{ justifyContent: 'space-between', gap: 8 }}>
-                    <span>{o.nombre}</span>
-                    <EstadoConductor estado={estadoDe(o.id)} />
-                  </li>
-                );
-              }}
-              renderInput={(params) => <TextField {...params} label="Conductor" />}
-            />
-            {/* Cómo está el elegido, dicho debajo: el chip del menú desaparece al cerrarlo. */}
-            {conductor && estadoDe(Number(conductor)) && (
-              <Stack
-                direction="row"
-                spacing={1}
-                alignItems="center"
-                className={classes.anchoCompleto}
-                sx={{ mt: -0.5, flexWrap: 'wrap', gap: 0.5 }}
-              >
-                <EstadoConductor estado={estadoDe(Number(conductor))} largo />
-                <Button
+                <Autocomplete
                   size="small"
-                  component="a"
-                  href={`/rutas/usuarios/${conductor}`}
-                  target="_blank"
-                  rel="noopener"
-                >
-                  Ver su semana
-                </Button>
-              </Stack>
-            )}
-            <TextField
-              size="small"
-              type="date"
-              label="Fecha"
-              value={fecha}
-              onChange={(e) => setFecha(e.target.value)}
-              slotProps={{ inputLabel: { shrink: true } }}
-            />
-            <TextField
-              size="small"
-              type="time"
-              label="Salida"
-              value={horaSalida}
-              onChange={(e) => setHoraSalida(e.target.value)}
-              slotProps={{ inputLabel: { shrink: true } }}
-            />
-          </div>
+                  // Solo conductores: la lista de la cuenta trae también a los encargados, que no
+                  // manejan, y el servidor rechaza asignarle una ruta a uno.
+                  // Los libres primero: es a quien se está buscando.
+                  options={[
+                    ...perfil.conductores
+                      .filter((c) => c.rol === 'conductor')
+                      .sort(
+                        (x, y) =>
+                          (ORDEN_DISPO[estadoDe(x.id)?.estado] ?? 1) -
+                          (ORDEN_DISPO[estadoDe(y.id)?.estado] ?? 1),
+                      ),
+                    NUEVO_CONDUCTOR,
+                  ]}
+                  getOptionLabel={(o) => o.nombre ?? ''}
+                  isOptionEqualToValue={(o, v) => o.id === v.id}
+                  value={perfil.conductores.find((c) => c.id === conductor) ?? null}
+                  onChange={(_e, v) => {
+                    if (v?.id === NUEVO_CONDUCTOR.id) {
+                      setNuevoConductor(true);
+                      return;
+                    }
+                    setConductor(v?.id ?? '');
+                  }}
+                  renderOption={(props, o) => {
+                    const { key, ...resto } = props;
+                    return o.id === NUEVO_CONDUCTOR.id ? (
+                      <li key={key} {...resto} style={{ gap: 8 }}>
+                        <PersonAddIcon fontSize="small" color="primary" />
+                        <Typography variant="body2" color="primary">
+                          {o.nombre}
+                        </Typography>
+                      </li>
+                    ) : (
+                      <li key={key} {...resto} style={{ justifyContent: 'space-between', gap: 8 }}>
+                        <span>{o.nombre}</span>
+                        <EstadoConductor estado={estadoDe(o.id)} />
+                      </li>
+                    );
+                  }}
+                  renderInput={(params) => <TextField {...params} label="Conductor" />}
+                />
+                {/* Cómo está el elegido, dicho debajo: el chip del menú desaparece al cerrarlo. */}
+                {conductor && estadoDe(Number(conductor)) && (
+                  <Stack
+                    direction="row"
+                    spacing={1}
+                    className={classes.anchoCompleto}
+                    sx={{
+                      alignItems: 'center',
+                      mt: -0.5,
+                      flexWrap: 'wrap',
+                      gap: 0.5,
+                    }}
+                  >
+                    <EstadoConductor estado={estadoDe(Number(conductor))} largo />
+                    <Button
+                      size="small"
+                      component="a"
+                      href={`/rutas/usuarios/${conductor}`}
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      Ver su semana
+                    </Button>
+                  </Stack>
+                )}
+                <TextField
+                  size="small"
+                  type="date"
+                  label="Fecha"
+                  value={fecha}
+                  onChange={(e) => setFecha(e.target.value)}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                />
+                <TextField
+                  size="small"
+                  type="time"
+                  label="Salida"
+                  value={horaSalida}
+                  onChange={(e) => setHoraSalida(e.target.value)}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                />
+              </div>
+            </>
+          )}
 
-          {/* El día del vehículo. Un choque de horarios se entiende VIÉNDOLO, no leyéndolo:
+          {/* Ya guardada, mover la hora o encadenarla crearía otra ruta al enviar: los avisos
+              quedan en «Quién y cuándo», antes de guardar. */}
+          {(paso === 1 || (paso === 2 && !resultado)) && (
+            <>
+              {/* El día del vehículo. Un choque de horarios se entiende VIÉNDOLO, no leyéndolo:
               dos bloques encimados se leen en un segundo, como cualquier calendario. Y cada
               salida dice su resultado antes de elegirla, en vez de un botón con una palabra
               técnica que hay que adivinar. */}
-          {turnoQueChoca && (
-            <Alert severity="warning">
-              Ese vehículo hace «{turnoQueChoca.nombre}» (Transporte) a esa hora. Corré la salida a
-              después de las {hhmm(new Date(turnoQueChoca.fin))} o pasala a otro día.
-            </Alert>
-          )}
-          {delDia.length + turnosTransporte.length > 0 && (
-            <Paper variant="outlined" sx={{ p: 1.5 }}>
-              <DiaDelVehiculo
-                titulo={`Lo que ya tiene el ${diaCorto(fecha)}`}
-                rutas={[
-                  ...delDia.map((j, i) => ({
-                    id: j.id,
-                    nombre: j.nombre || `Ruta ${i + 1}`,
-                    salida: j.paradas[0]?.horaEstimada,
-                    fin: finDe(j),
-                  })),
-                  ...turnosTransporte.map((t) => ({
-                    id: t.id,
-                    nombre: `🚌 ${t.nombre}`,
-                    salida: t.salida,
-                    fin: t.fin,
-                  })),
-                ]}
-                nueva={
-                  seleccion.length >= 2
-                    ? {
-                        salida: salidaEn(fecha, horaSalida),
-                        fin: finDeNueva(fecha, horaSalida, minutos),
-                      }
-                    : null
-                }
-                horario={conductorElegido}
-              />
-
-              {anidada ? (
-                <Alert
-                  severity="success"
-                  icon={<LinkIcon fontSize="inherit" />}
-                  sx={{ mt: 1.5 }}
-                  action={
-                    <Button size="small" onClick={desanidar}>
-                      Deshacer
-                    </Button>
-                  }
-                >
-                  Va después de «{anidada.tras}»: sale {anidada.hora}
-                  {anidada.origen ? ` desde ${anidada.origen}` : ''}, cuando el vehículo vuelve.
+              {turnoQueChoca && (
+                <Alert severity="warning">
+                  Ese vehículo hace «{turnoQueChoca.nombre}» (Transporte) a esa hora. Corré la
+                  salida a después de las {hhmm(new Date(turnoQueChoca.fin))} o pasala a otro día.
                 </Alert>
-              ) : seCruza ? (
-                <>
-                  <Typography variant="body2" sx={{ mt: 1.5, mb: 1 }}>
-                    Se pisa con «{nombreUltima}». ¿Qué hacemos?
-                  </Typography>
-                  <div className={classes.tipos}>
-                    <Paper variant="outlined" className={classes.tipo} onClick={encadenar}>
-                      <Stack direction="row" spacing={0.75} alignItems="center">
-                        <LinkIcon fontSize="small" color="primary" />
-                        <Typography variant="subtitle2">Después de «{nombreUltima}»</Typography>
-                      </Stack>
-                      <Typography variant="caption" color="text.secondary" display="block">
-                        Sale {hhmm(finUltima)} desde {origenUltima}, cuando el vehículo vuelve.
+              )}
+              {delDia.length + turnosTransporte.length > 0 && (
+                <Paper variant="outlined" sx={{ p: 1.5 }}>
+                  <DiaDelVehiculo
+                    titulo={`Lo que ya tiene el ${diaCorto(fecha)}`}
+                    rutas={[
+                      ...delDia.map((j, i) => ({
+                        id: j.id,
+                        nombre: j.nombre || `Ruta ${i + 1}`,
+                        salida: j.paradas[0]?.horaEstimada,
+                        fin: finDe(j),
+                      })),
+                      ...turnosTransporte.map((t) => ({
+                        id: t.id,
+                        nombre: `🚌 ${t.nombre}`,
+                        salida: t.salida,
+                        fin: t.fin,
+                      })),
+                    ]}
+                    nueva={
+                      seleccion.length >= 2
+                        ? {
+                            salida: salidaEn(fecha, horaSalida),
+                            fin: finDeNueva(fecha, horaSalida, minutos),
+                          }
+                        : null
+                    }
+                    horario={conductorElegido}
+                  />
+
+                  {anidada ? (
+                    <Alert
+                      severity="success"
+                      icon={
+                        <LinkIcon
+                          sx={{
+                            fontSize: 'inherit',
+                          }}
+                        />
+                      }
+                      sx={{ mt: 1.5 }}
+                      action={
+                        <Button size="small" onClick={desanidar}>
+                          Deshacer
+                        </Button>
+                      }
+                    >
+                      Va después de «{anidada.tras}»: sale {anidada.hora}
+                      {anidada.origen ? ` desde ${anidada.origen}` : ''}, cuando el vehículo vuelve.
+                    </Alert>
+                  ) : seCruza ? (
+                    <>
+                      <Typography variant="body2" sx={{ mt: 1.5, mb: 1 }}>
+                        Se pisa con «{nombreUltima}». ¿Qué hacemos?
                       </Typography>
-                    </Paper>
-                    <Paper
-                      variant="outlined"
-                      className={classes.tipo}
+                      <div className={classes.tipos}>
+                        <Paper
+                          variant="outlined"
+                          className={classes.tipo}
+                          {...comoBoton(encadenar)}
+                        >
+                          <Stack
+                            direction="row"
+                            spacing={0.75}
+                            sx={{
+                              alignItems: 'center',
+                            }}
+                          >
+                            <LinkIcon
+                              color="primary"
+                              sx={{
+                                fontSize: 'small',
+                              }}
+                            />
+                            <Typography variant="subtitle2">Después de «{nombreUltima}»</Typography>
+                          </Stack>
+                          <Typography
+                            variant="caption"
+                            sx={{
+                              color: 'text.secondary',
+                              display: 'block',
+                            }}
+                          >
+                            Sale {hhmm(finUltima)} desde {origenUltima}, cuando el vehículo vuelve.
+                          </Typography>
+                        </Paper>
+                        <Paper
+                          variant="outlined"
+                          className={classes.tipo}
+                          {...comoBoton(() => {
+                            setFecha(otroDia(fecha));
+                            limpiarCalculo();
+                          })}
+                        >
+                          <Stack
+                            direction="row"
+                            spacing={0.75}
+                            sx={{
+                              alignItems: 'center',
+                            }}
+                          >
+                            <EventIcon fontSize="small" color="primary" />
+                            <Typography variant="subtitle2">Otro día</Typography>
+                          </Stack>
+                          <Typography
+                            variant="caption"
+                            sx={{
+                              color: 'text.secondary',
+                              display: 'block',
+                            }}
+                          >
+                            El {diaCorto(otroDia(fecha))} a las {horaSalida}.
+                          </Typography>
+                        </Paper>
+                      </div>
+                      <Typography
+                        variant="caption"
+                        sx={{
+                          color: 'text.secondary',
+                          mt: 1,
+                          display: 'block',
+                        }}
+                      >
+                        O cambiá la hora de salida arriba.
+                      </Typography>
+                    </>
+                  ) : (
+                    seleccion.length >= 2 &&
+                    finUltima && (
+                      <Button
+                        size="small"
+                        startIcon={<LinkIcon />}
+                        sx={{ mt: 1 }}
+                        onClick={encadenar}
+                      >
+                        Hacerla justo después de «{nombreUltima}» ({hhmm(finUltima)})
+                      </Button>
+                    )
+                  )}
+                </Paper>
+              )}
+
+              {/* El horario del conductor. Se avisa antes de guardar: después ya está
+              comprometido y la conversación es otra. */}
+              {fuera && conductorElegido && (
+                <Alert
+                  severity="warning"
+                  action={
+                    <Button
+                      size="small"
                       onClick={() => {
                         setFecha(otroDia(fecha));
                         limpiarCalculo();
                       }}
                     >
-                      <Stack direction="row" spacing={0.75} alignItems="center">
-                        <EventIcon fontSize="small" color="primary" />
-                        <Typography variant="subtitle2">Otro día</Typography>
-                      </Stack>
-                      <Typography variant="caption" color="text.secondary" display="block">
-                        El {diaCorto(otroDia(fecha))} a las {horaSalida}.
-                      </Typography>
-                    </Paper>
-                  </div>
-                  <Typography
-                    variant="caption"
-                    color="text.secondary"
-                    sx={{ mt: 1, display: 'block' }}
-                  >
-                    O cambiá la hora de salida arriba.
-                  </Typography>
-                </>
-              ) : (
-                seleccion.length >= 2 &&
-                finUltima && (
-                  <Button size="small" startIcon={<LinkIcon />} sx={{ mt: 1 }} onClick={encadenar}>
-                    Hacerla justo después de «{nombreUltima}» ({hhmm(finUltima)})
-                  </Button>
-                )
-              )}
-            </Paper>
-          )}
-
-          {/* El horario del conductor. Se avisa antes de guardar: después ya está
-              comprometido y la conversación es otra. */}
-          {fuera && conductorElegido && (
-            <Alert
-              severity="warning"
-              action={
-                <Button
-                  size="small"
-                  onClick={() => {
-                    setFecha(otroDia(fecha));
-                    limpiarCalculo();
-                  }}
+                      Otro día
+                    </Button>
+                  }
                 >
-                  Otro día
-                </Button>
-              }
-            >
-              {fuera.despues > 0
-                ? `${conductorElegido.nombre} sale a las ${conductorElegido.sale} y esta ruta termina ${hhmm(fuera.fin)}: ${duracion(fuera.despues)} fuera de su horario.`
-                : `${conductorElegido.nombre} entra a las ${conductorElegido.entra} y esta ruta sale ${horaSalida}: ${duracion(fuera.antes)} antes de su horario.`}
-            </Alert>
+                  {fuera.despues > 0
+                    ? `${conductorElegido.nombre} sale a las ${conductorElegido.sale} y esta ruta termina ${hhmm(fuera.fin)}: ${duracion(fuera.despues)} fuera de su horario.`
+                    : `${conductorElegido.nombre} entra a las ${conductorElegido.entra} y esta ruta sale ${horaSalida}: ${duracion(fuera.antes)} antes de su horario.`}
+                </Alert>
+              )}
+            </>
           )}
 
           <Divider />
 
-          {/* La última decisión, al final y sola: lo que se hace después de revisar todo lo demás. */}
-          {resultado ? (
-            <>
-              <Alert severity="success">
-                Ruta guardada. Al despachar queda vigilada
-                {conductor ? ' y el conductor la ve en su teléfono.' : '.'}
-              </Alert>
-              <Button variant="contained" size="large" onClick={despachar} disabled={ocupado}>
-                Despachar
-              </Button>
-            </>
-          ) : (
+          {/* Un solo botón principal por paso, y el porqué cuando está apagado: un botón apagado
+              sin motivo parece roto. */}
+          {paso === 0 && (
             <>
               <Button
                 variant="contained"
                 size="large"
-                disabled={ocupado || seleccion.length < 2 || !vehiculo}
-                onClick={crear}
+                disabled={seleccion.length < 2}
+                onClick={() => setPaso(1)}
               >
-                Guardar ruta
+                Siguiente: quién y cuándo
               </Button>
-              {/* Un botón apagado sin motivo parece roto. */}
-              {(seleccion.length < 2 || !vehiculo) && (
-                <Typography variant="caption" color="text.secondary">
-                  {seleccion.length < 2
-                    ? `Para guardarla falta${seleccion.length === 0 ? 'n dos paradas: la salida y una entrega.' : ' una parada más.'}`
-                    : 'Para guardarla falta elegir el vehículo.'}
+              {seleccion.length < 2 && (
+                <Typography
+                  variant="caption"
+                  sx={{
+                    color: 'text.secondary',
+                  }}
+                >
+                  {`Falta${seleccion.length === 0 ? 'n dos paradas: la salida y una entrega.' : ' una parada más.'}`}
                 </Typography>
               )}
             </>
           )}
+
+          {paso === 1 && (
+            <>
+              <Button
+                variant="contained"
+                size="large"
+                disabled={!vehiculo}
+                onClick={() => setPaso(2)}
+              >
+                Siguiente: revisar
+              </Button>
+              {!vehiculo && (
+                <Typography
+                  variant="caption"
+                  sx={{
+                    color: 'text.secondary',
+                  }}
+                >
+                  Falta elegir el vehículo.
+                </Typography>
+              )}
+              <Button onClick={() => setPaso(0)}>Atrás: paradas</Button>
+            </>
+          )}
+
+          {paso === 2 &&
+            (resultado ? (
+              <>
+                <Button
+                  variant="contained"
+                  size="large"
+                  onClick={() => despachar()}
+                  disabled={ocupado}
+                >
+                  {conductor ? 'Enviar al conductor' : 'Activar la ruta'}
+                </Button>
+                <Typography
+                  variant="caption"
+                  sx={{
+                    color: 'text.secondary',
+                  }}
+                >
+                  También podés enviarla después, desde «Ahora».
+                </Typography>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="contained"
+                  size="large"
+                  disabled={ocupado || seleccion.length < 2 || !vehiculo}
+                  onClick={guardarYEnviar}
+                >
+                  {conductor ? 'Enviar al conductor' : 'Activar la ruta'}
+                </Button>
+                <Button disabled={ocupado || seleccion.length < 2 || !vehiculo} onClick={crear}>
+                  Guardar sin enviar
+                </Button>
+                <Button onClick={() => setPaso(1)}>Atrás: quién y cuándo</Button>
+              </>
+            ))}
         </Stack>
       </div>
 
@@ -1594,6 +2000,7 @@ const PlanificarRuta = ({
               longitud={nuevo.longitud}
               radioMetros={nuevo.radioMetros}
               onMover={ubicarNuevo}
+              fijo={fijo}
             />
           )}
         </MapView>
@@ -1628,7 +2035,7 @@ const PlanificarRuta = ({
             onChange={(e) => setGuardarPlantilla(e.target.value)}
             helperText={
               ofrecida
-                ? 'La jornada ya quedó guardada. Esto guarda además las paradas y su orden, para cargarla otro día sin volver a marcarlas.'
+                ? 'La ruta ya quedó guardada. Esto guarda además las paradas y su orden, para cargarla otro día sin volver a marcarlas.'
                 : 'Queda guardada con sus paradas y su orden. Después se le asigna el vehículo, el conductor y la fecha que toque.'
             }
           />
@@ -1647,7 +2054,10 @@ const PlanificarRuta = ({
             onClick={async () => {
               setOcupado(true);
               try {
-                const datos = { nombre: guardarPlantilla.trim(), puntoIds: seleccion };
+                const datos = {
+                  nombre: guardarPlantilla.trim(),
+                  puntoIds: ofrecida && puntosOfrecidos ? puntosOfrecidos : seleccion,
+                };
                 if (plantillaEditada) {
                   await rutasApi.editarPlantilla(plantillaEditada, datos);
                 } else {
@@ -1667,6 +2077,25 @@ const PlanificarRuta = ({
           </Button>
         </DialogActions>
       </Dialog>
+
+      <Snackbar
+        open={Boolean(quitado)}
+        autoHideDuration={8000}
+        onClose={(_e, motivo) => motivo !== 'clickaway' && setQuitado(null)}
+        message={quitado?.texto}
+        action={
+          <Button
+            size="small"
+            onClick={() => {
+              setSeleccion(quitado.seleccion);
+              limpiarCalculo();
+              setQuitado(null);
+            }}
+          >
+            Deshacer
+          </Button>
+        }
+      />
 
       <NuevoUsuarioDialog
         open={Boolean(nuevoConductor)}

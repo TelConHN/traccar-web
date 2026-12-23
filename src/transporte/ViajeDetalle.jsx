@@ -1,30 +1,25 @@
 // Un viaje: el recorrido real del bus contra la línea, qué pasó en cada parada y cada desvío
 // con su evidencia. Es la pantalla a la que llevan las alertas y los buses de «Hoy».
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useMemo, useRef, useState } from 'react';
+import { useSelector } from 'react-redux';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { makeStyles } from 'tss-react/mui';
-import {
-  Alert,
-  Button,
-  Chip,
-  IconButton,
-  LinearProgress,
-  Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableRow,
-  Typography,
-} from '@mui/material';
+import { Alert, Button, Chip, IconButton, Link, Stack, Typography } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import MapView from '../map/core/MapView';
 import MapCamera from '../map/MapCamera';
 import MapScale from '../map/MapScale';
+import MapPositionMarkers from '../map/MapPositionMarkers';
 import { useEffectAsync } from '../reactHelper';
 import LineaEnMapa from './LineaEnMapa';
 import DesvioAcciones from './DesvioAcciones';
+import RevisionBus from './RevisionBus';
 import transporteApi from './api';
+import ParadasEnMapa from '../rutas/ParadasEnMapa';
+import { LineaParadas, Tira, estadoParada, MARGEN_MAPA } from '../rutas/visual';
+import { ROJO_MAPA } from '../servicios/colores';
+import Espera from '../servicios/Espera';
+import { conTeclado } from '../servicios/teclado';
 
 const useStyles = makeStyles()((theme) => ({
   contenedor: {
@@ -56,6 +51,7 @@ const useStyles = makeStyles()((theme) => ({
 export const RESULTADO = {
   se_detuvo: { texto: 'Se detuvo', color: 'success' },
   paso_sin_detenerse: { texto: 'Pasó sin detenerse', color: 'warning' },
+  sin_pasajeros: { texto: 'No paró: hoy no subía nadie ahí', color: 'default' },
   sin_datos: { texto: 'Sin datos suficientes', color: 'default' },
   pendiente: { texto: 'Pendiente', color: 'default' },
 };
@@ -68,9 +64,9 @@ export const ESTADO_VIAJE = {
 };
 
 export const APTITUD = {
-  completo: { texto: 'Equipo apto completo', color: 'success' },
-  desvios_y_paradas: { texto: 'Equipo apto para desvíos y paradas', color: 'info' },
-  insuficiente: { texto: 'Equipo con datos insuficientes: no se evaluó', color: 'warning' },
+  completo: { texto: 'Funciona bien', color: 'success' },
+  desvios_y_paradas: { texto: 'Funciona, pero no mide velocidad', color: 'info' },
+  insuficiente: { texto: 'El GPS manda pocos datos', color: 'warning' },
 };
 
 const hora = (d) =>
@@ -83,13 +79,56 @@ const fecha = (d) =>
     timeZone: 'UTC',
   });
 
+/// Las paradas del viaje para la lista: la que sigue en amarillo mientras el viaje va en curso.
+const paradasDelViaje = (viaje) => {
+  const ultima = viaje.paradas.reduce(
+    (u, p, i) => (estadoParada(p.paso.resultado) !== 'pendiente' ? i : u),
+    -1,
+  );
+  return viaje.paradas.map((p, i) => {
+    let estado = estadoParada(p.paso.resultado);
+    if (viaje.estado === 'en_curso' && estado === 'pendiente' && i === ultima + 1) {
+      estado = 'siguiente';
+    }
+    const detenido =
+      p.paso.segundosDetenido != null
+        ? ` · detenido ~${p.paso.segundosDetenido} s${p.paso.inferido ? ' (inferido por el tiempo entre posiciones)' : ''}`
+        : '';
+    return {
+      clave: p.id,
+      numero: p.orden,
+      estado,
+      titulo: p.nombre,
+      detalle: `${
+        estado === 'siguiente'
+          ? 'Va para acá'
+          : (RESULTADO[p.paso.resultado]?.texto ?? p.paso.resultado)
+      }${detenido}${p.obligatoria ? '' : ' · opcional'}`,
+      detalleColor: p.paso.resultado === 'paso_sin_detenerse' ? 'warning.main' : undefined,
+      derecha: hora(p.paso.horaPaso),
+    };
+  });
+};
+
 const ViajeDetalle = ({ viajeId, puedeEditar }) => {
   const { classes } = useStyles();
   const navigate = useNavigate();
-  const theme = { error: '#d32f2f', success: '#2e7d32', warning: '#ed6c02', gris: '#9e9e9e' };
+  const theme = { error: ROJO_MAPA };
   const [viaje, setViaje] = useState(null);
   const [error, setError] = useState('');
   const [desvioActivo, setDesvioActivo] = useState(null);
+  // El bus en vivo, con el mismo ícono que en el mapa principal. Terminado el viaje ya no: estaría
+  // dibujado donde está ahora, no donde terminó.
+  const posicion = useSelector((state) =>
+    viaje?.estado === 'en_curso' ? state.session.positions[viaje.turno.traccarDeviceId] : null,
+  );
+  const mapaRef = useRef(null);
+  const [elegida, setElegida] = useState(null);
+  // En el teléfono el mapa queda arriba: al tocar una parada de la lista hay que volver a verlo.
+  const elegir = (clave) => {
+    setElegida(clave);
+    if (clave) mapaRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  };
 
   const cargar = async () => {
     try {
@@ -101,40 +140,91 @@ const ViajeDetalle = ({ viajeId, puedeEditar }) => {
   };
   useEffectAsync(cargar, [viajeId]);
 
-  const paradasColoreadas = (viaje?.paradas ?? []).map((p) => ({
-    ...p,
-    color:
-      { se_detuvo: theme.success, paso_sin_detenerse: theme.warning, sin_datos: theme.gris }[
-        p.paso.resultado
-      ] ?? null,
-  }));
+  const items = viaje ? paradasDelViaje(viaje) : [];
+  const paradasMapa = items.map((it, i) => {
+    const p = viaje.paradas[i];
+    return {
+      clave: it.clave,
+      numero: p.terminal ? `${it.numero} · Salida` : it.numero,
+      nombre: it.titulo,
+      estado: it.estado,
+      detalle: `${it.detalle}${p.paso.horaPaso ? ` · ${it.derecha}` : ''}`,
+      latitud: p.latitud,
+      longitud: p.longitud,
+    };
+  });
   const trazoReal = (viaje?.trazo ?? []).map(([lat, lon]) => [lat, lon]);
-  const encuadre = (viaje?.variante.geometria ?? []).map(([lat, lon]) => [lon, lat]);
+  const encuadre = useMemo(
+    () => (viaje?.variante.geometria ?? []).map(([lat, lon]) => [lon, lat]),
+    [viaje],
+  );
   const aptitud = viaje?.aptitudNivel ? APTITUD[viaje.aptitudNivel] : null;
 
   return (
     <div className={classes.contenedor}>
       <div className={classes.panel}>
-        <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+        <Stack
+          direction="row"
+          spacing={1}
+          sx={{
+            alignItems: 'center',
+            mb: 1,
+          }}
+        >
           <IconButton size="small" onClick={() => navigate(-1)} aria-label="Volver">
             <ArrowBackIcon fontSize="small" />
           </IconButton>
-          <Typography variant="h6" component="h1" fontWeight={600} sx={{ flexGrow: 1 }}>
+          <Typography
+            variant="h6"
+            component="h1"
+            sx={{
+              fontWeight: 600,
+              flexGrow: 1,
+            }}
+          >
             {viaje ? `${viaje.linea.nombre} · ${viaje.variante.nombre}` : 'Viaje'}
           </Typography>
         </Stack>
-        {!viaje && !error && <LinearProgress />}
+        {!viaje && !error && <Espera />}
         {error && <Alert severity="error">{error}</Alert>}
         {viaje && (
           <Stack spacing={2}>
-            <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
+            <Stack
+              direction="row"
+              spacing={1}
+              useFlexGap
+              sx={{
+                flexWrap: 'wrap',
+                alignItems: 'center',
+              }}
+            >
               <Chip size="small" label={viaje.turno.vehiculo} />
+              {viaje.conductor && (
+                <Typography variant="body2">
+                  Lo maneja{' '}
+                  {puedeEditar ? (
+                    <Link
+                      component={RouterLink}
+                      to={`/transporte/conductores/${viaje.turno.conductorUserId}`}
+                    >
+                      {viaje.conductor}
+                    </Link>
+                  ) : (
+                    viaje.conductor
+                  )}
+                </Typography>
+              )}
               <Chip
                 size="small"
                 color={ESTADO_VIAJE[viaje.estado]?.color}
                 label={ESTADO_VIAJE[viaje.estado]?.texto ?? viaje.estado}
               />
-              <Typography variant="body2" color="text.secondary">
+              <Typography
+                variant="body2"
+                sx={{
+                  color: 'text.secondary',
+                }}
+              >
                 {fecha(viaje.fecha)} · {viaje.turno.horaInicio}–{viaje.turno.horaFin}
                 {viaje.inicioEn &&
                   ` · real ${hora(viaje.inicioEn)}${viaje.finEn ? `–${hora(viaje.finEn)}` : ''}`}
@@ -148,49 +238,41 @@ const ViajeDetalle = ({ viajeId, puedeEditar }) => {
               </Alert>
             )}
 
-            <Table size="small">
-              <TableHead>
-                <TableRow>
-                  <TableCell>#</TableCell>
-                  <TableCell>Parada</TableCell>
-                  <TableCell align="right">Hora</TableCell>
-                  <TableCell>Qué pasó</TableCell>
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {viaje.paradas.map((p) => (
-                  <TableRow key={p.id} hover>
-                    <TableCell>{p.orden}</TableCell>
-                    <TableCell>
-                      {p.nombre}
-                      {!p.obligatoria && (
-                        <Typography variant="caption" color="text.secondary" display="block">
-                          opcional
-                        </Typography>
-                      )}
-                    </TableCell>
-                    <TableCell align="right">{hora(p.paso.horaPaso)}</TableCell>
-                    <TableCell>
-                      <Chip
-                        size="small"
-                        color={RESULTADO[p.paso.resultado]?.color}
-                        label={RESULTADO[p.paso.resultado]?.texto ?? p.paso.resultado}
-                      />
-                      {p.paso.segundosDetenido != null && (
-                        <Typography variant="caption" color="text.secondary" display="block">
-                          detenido ~{p.paso.segundosDetenido} s
-                          {p.paso.inferido ? ' (inferido por el tiempo entre posiciones)' : ''}
-                        </Typography>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <RevisionBus
+              viajeId={viaje.id}
+              revision={viaje.revision}
+              puedeConfirmar={puedeEditar}
+              onHecho={cargar}
+            />
+            {viaje.noVan?.length > 0 && (
+              <Typography variant="body2">
+                Avisaron que no iban: <strong>{viaje.noVan.join(', ')}</strong>.
+              </Typography>
+            )}
+
+            {/* El viaje como en «Hoy» y en la página de las familias: la tira con el bus encima
+                y las paradas una debajo de otra, azul las que pasó y naranja la que se saltó. */}
+            <Tira
+              bus
+              sinSenal={viaje.estado === 'sin_datos'}
+              paradas={viaje.paradas.map((p) => ({
+                clave: p.id,
+                nombre: p.nombre,
+                estado: estadoParada(p.paso.resultado),
+              }))}
+              elegida={elegida}
+              onElegir={elegir}
+            />
+            <LineaParadas items={items} elegida={elegida} onElegir={elegir} />
 
             <Typography variant="subtitle2">Desvíos · {viaje.desvios.length}</Typography>
             {viaje.desvios.length === 0 && (
-              <Typography variant="body2" color="text.secondary">
+              <Typography
+                variant="body2"
+                sx={{
+                  color: 'text.secondary',
+                }}
+              >
                 Ninguno en este viaje.
               </Typography>
             )}
@@ -205,9 +287,15 @@ const ViajeDetalle = ({ viajeId, puedeEditar }) => {
                   borderRadius: 1,
                   cursor: 'pointer',
                 }}
-                onClick={() => setDesvioActivo(desvioActivo === d.id ? null : d.id)}
+                {...conTeclado(() => setDesvioActivo(desvioActivo === d.id ? null : d.id))}
               >
-                <Stack direction="row" spacing={1} alignItems="center">
+                <Stack
+                  direction="row"
+                  spacing={1}
+                  sx={{
+                    alignItems: 'center',
+                  }}
+                >
                   <Chip
                     size="small"
                     color={
@@ -227,7 +315,12 @@ const ViajeDetalle = ({ viajeId, puedeEditar }) => {
                   </Typography>
                 </Stack>
                 {d.motivo && (
-                  <Typography variant="caption" color="text.secondary">
+                  <Typography
+                    variant="caption"
+                    sx={{
+                      color: 'text.secondary',
+                    }}
+                  >
                     {d.motivo}
                   </Typography>
                 )}
@@ -245,7 +338,12 @@ const ViajeDetalle = ({ viajeId, puedeEditar }) => {
               </Typography>
             ))}
             {viaje.aptitudNivel && viaje.aptitudNivel !== 'completo' && (
-              <Typography variant="caption" color="text.secondary">
+              <Typography
+                variant="caption"
+                sx={{
+                  color: 'text.secondary',
+                }}
+              >
                 La velocidad no se evaluó: el equipo no reporta cada 15 s o menos.
               </Typography>
             )}
@@ -266,7 +364,7 @@ const ViajeDetalle = ({ viajeId, puedeEditar }) => {
                   ? ' · lugar donde se detienen todos (semáforo, peaje)'
                   : d.promedioLinea != null
                     ? ` · los demás buses paran ~${d.promedioLinea} s ahí`
-                    : ' · ningún otro bus de la línea se detiene ahí'}
+                    : ' · ningún otro bus del recorrido se detiene ahí'}
               </Typography>
             ))}
 
@@ -277,16 +375,19 @@ const ViajeDetalle = ({ viajeId, puedeEditar }) => {
         )}
       </div>
 
-      <div className={classes.mapa}>
+      <div className={classes.mapa} ref={mapaRef}>
         <MapView>
           {viaje && (
             <>
               <LineaEnMapa
                 coordenadas={viaje.variante.geometria}
                 crudo={trazoReal}
-                paradas={paradasColoreadas}
+                paradas={viaje.paradas}
+                soloRadios
                 resaltada
               />
+              <ParadasEnMapa paradas={paradasMapa} elegida={elegida} onElegir={elegir} />
+              <MapPositionMarkers positions={posicion ? [posicion] : []} titleField="name" />
               {viaje.desvios
                 .filter((d) => desvioActivo === null || d.id === desvioActivo)
                 .map((d) => (
@@ -302,7 +403,19 @@ const ViajeDetalle = ({ viajeId, puedeEditar }) => {
           )}
         </MapView>
         <MapScale />
-        {encuadre.length > 1 && <MapCamera coordinates={encuadre} />}
+        {encuadre.length > 1 && !elegida && (
+          <MapCamera padding={MARGEN_MAPA} coordinates={encuadre} />
+        )}
+        {elegida && (
+          <Button
+            variant="contained"
+            size="small"
+            onClick={() => setElegida(null)}
+            sx={{ position: 'absolute', left: 8, bottom: 36, zIndex: 4 }}
+          >
+            Ver todo el recorrido
+          </Button>
+        )}
       </div>
     </div>
   );

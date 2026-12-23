@@ -34,7 +34,7 @@ export const ORDENES = {
 };
 
 const ESTADOS = [
-  { valor: 'borrador', texto: 'Sin despachar' },
+  { valor: 'borrador', texto: 'Sin enviar' },
   { valor: 'despachada', texto: 'En curso' },
   { valor: 'cerrada', texto: 'Cerradas' },
 ];
@@ -123,6 +123,7 @@ const FiltrosRutas = ({
           onChange={(e) => onBuscar(e.target.value)}
           sx={{ flex: '1 1 200px' }}
           slotProps={{
+            htmlInput: { 'aria-label': 'Buscar rutas' },
             input: {
               startAdornment: (
                 <InputAdornment position="start">
@@ -153,7 +154,14 @@ const FiltrosRutas = ({
       <Collapse in={!telefono || masFiltros}>
         <Stack spacing={1.25}>
           {telefono && selectorOrden}
-          <Stack direction="row" alignItems="center" sx={{ flexWrap: 'wrap', gap: 1 }}>
+          <Stack
+            direction="row"
+            sx={{
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 1,
+            }}
+          >
             {Object.entries(rangos).map(([clave, r]) => (
               <Chip
                 key={clave}
@@ -184,7 +192,14 @@ const FiltrosRutas = ({
             />
           </Stack>
 
-          <Stack direction="row" alignItems="center" sx={{ flexWrap: 'wrap', gap: 1 }}>
+          <Stack
+            direction="row"
+            sx={{
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 1,
+            }}
+          >
             {ESTADOS.map((e) => (
               <Chip
                 key={e.valor}
@@ -306,7 +321,12 @@ const FiltrosRutas = ({
         </Stack>
       </Collapse>
 
-      <Typography variant="caption" color="text.secondary">
+      <Typography
+        variant="caption"
+        sx={{
+          color: 'text.secondary',
+        }}
+      >
         {total === 1 ? '1 ruta' : `${total} rutas`}
         {truncado ? ' · se revisaron las primeras 2.000: acotá el período para ver todas' : ''}
       </Typography>

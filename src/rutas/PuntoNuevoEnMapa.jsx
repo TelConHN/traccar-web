@@ -10,7 +10,7 @@ import turfCircle from '@turf/circle';
 import { useTheme } from '@mui/material/styles';
 import { map } from '../map/core/MapView';
 
-const PuntoNuevoEnMapa = ({ latitud, longitud, radioMetros, onMover }) => {
+const PuntoNuevoEnMapa = ({ latitud, longitud, radioMetros, onMover, fijo = false }) => {
   const id = useId();
   const theme = useTheme();
   const marcadorRef = useRef(null);
@@ -55,6 +55,11 @@ const PuntoNuevoEnMapa = ({ latitud, longitud, radioMetros, onMover }) => {
     // cortaría; la posición la mueve el efecto de abajo. `id` no cambia nunca (useId).
     // eslint-disable-next-line @eslint-react/exhaustive-deps
   }, [id]);
+
+  // `fijo`: la parada está en una ruta en camino y no se puede mover (PlanificarRuta lo explica).
+  useEffect(() => {
+    marcadorRef.current?.setDraggable(!fijo);
+  }, [fijo]);
 
   useEffect(() => {
     marcadorRef.current?.setLngLat([longitud, latitud]);

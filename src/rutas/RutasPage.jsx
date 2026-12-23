@@ -35,7 +35,7 @@ import { useNavigate, useParams, useLocation, useSearchParams } from 'react-rout
 import { makeStyles } from 'tss-react/mui';
 import LayoutServicio from '../servicios/LayoutServicio';
 import { useConfirmar } from '../servicios/Confirmar';
-import RutasMenu, { useSeccionesRutas } from './RutasMenu';
+import { PestanasRutas, useSeccionesRutas } from './RutasMenu';
 import { useEffectAsync } from '../reactHelper';
 import { useAdministrator } from '../common/util/permissions';
 import SelectorCliente from '../servicios/SelectorCliente';
@@ -46,11 +46,14 @@ import NuevoUsuarioDialog from './NuevoUsuarioDialog';
 import PlanificarRuta from './PlanificarRuta';
 import AgregarParadasDialog from './AgregarParadasDialog';
 import Avisos from './Avisos';
+import HoyRutas from './HoyRutas';
 import FiltrosRutas from './FiltrosRutas';
 import ConductorFicha from './ConductorFicha';
 import TourGuiado, { useTour } from '../servicios/TourGuiado';
-import BarraIntroduccion from '../servicios/BarraIntroduccion';
 import { pasosRutas } from '../servicios/pasosTour';
+import Espera from '../servicios/Espera';
+import { conTeclado } from '../servicios/teclado';
+import { Cara, Silueta, siluetaDe } from '../servicios/panel';
 
 const useStyles = makeStyles()((theme) => ({
   // `minHeight: 0` no es decorativo: un elemento flex nunca se encoge por debajo de su
@@ -122,7 +125,7 @@ const COLOR_SITUACION = {
 const POR_PAGINA = 50;
 
 const SIN_PLANTILLAS =
-  'Todavía no guardaste ninguna ruta. Armá una en «Planificar» y guardala con un nombre: después la asignás a cualquier vehículo y conductor sin volver a marcar las paradas.';
+  'Todavía no guardaste ninguna ruta. Armá una en «Nueva ruta» y guardala con un nombre: después la asignás a cualquier vehículo y conductor sin volver a marcar las paradas.';
 const SIN_USUARIOS =
   'Todavía no creaste usuarios. Agregá el primero con el botón «Agregar usuario».';
 
@@ -149,13 +152,36 @@ const ORDEN_PLANTILLAS = {
     (b.ultimoUso ?? '').localeCompare(a.ultimoUso ?? '') || a.nombre.localeCompare(b.nombre),
 };
 
+// «Hoy» es la portada (`/rutas`) y va al final de la lista solo para no renumerar las demás:
+// el resto de la pantalla habla de cada sección por su número.
 const SECCIONES = [
-  '/rutas',
+  '/rutas/guardadas',
   '/rutas/planificar',
   '/rutas/cargadas',
   '/rutas/usuarios',
   '/rutas/avisos',
+  '/rutas',
 ];
+const HOY = 5;
+
+/// Qué es cada sección, arriba de cada una: «guardada», «nueva» e «historial» son las tres «rutas»,
+/// y sin decirlo no se distinguía un molde para repetir de una que está en la calle.
+const PARA_QUE = {
+  0: {
+    titulo: 'Rutas guardadas',
+    texto:
+      'Son moldes para repetir: las paradas de un reparto que se hace seguido. No salen a la calle hasta que tocás «Usar» y les ponés fecha, vehículo y conductor.',
+  },
+  2: {
+    titulo: 'Historial de rutas',
+    texto: 'Las rutas que ya tienen fecha y vehículo: las de hoy y las de días anteriores.',
+  },
+  3: {
+    titulo: 'Conductores y encargados',
+    texto:
+      'Tocá a un conductor para ver su expediente: sus rutas, qué vehículos manejó y cómo le fue.',
+  },
+};
 
 const RutasPage = () => {
   const [confirmar, dialogoConfirmar] = useConfirmar();
@@ -175,10 +201,10 @@ const RutasPage = () => {
   // La sección sale de la dirección, no de un estado propio: el menú de la izquierda también
   // necesita saber cuál está abierta, y la misma verdad guardada en dos lugares es como se
   // desincronizan. De paso, el botón de atrás y un enlace copiado funcionan.
-  const seccion = Math.max(
-    0,
-    SECCIONES.findIndex((s, i) => (i === 0 ? pathname === s : pathname.startsWith(s))),
+  const pedida = SECCIONES.findIndex((s, i) =>
+    i === HOY ? pathname === s : pathname.startsWith(s),
   );
+  const seccion = pedida < 0 ? HOY : pedida;
   const irA = (i) => navigate(SECCIONES[i]);
 
   const [perfil, setPerfil] = useState(null);
@@ -356,10 +382,21 @@ const RutasPage = () => {
   // tarjeta (teléfono): así las dos vistas no se desincronizan.
   const tituloJornada = (j) => (
     <>
-      <Typography variant="body2" fontWeight={600}>
+      <Typography
+        variant="body2"
+        sx={{
+          fontWeight: 600,
+        }}
+      >
         {j.nombre || `Ruta del ${fecha(j.fecha)}`}
       </Typography>
-      <Typography variant="caption" color="text.secondary" display="block">
+      <Typography
+        variant="caption"
+        sx={{
+          color: 'text.secondary',
+          display: 'block',
+        }}
+      >
         {fecha(j.fecha)} · salió {hora(j.paradas[0]?.horaEstimada)}
       </Typography>
       {ordenDelDia.has(j.id) && (
@@ -368,7 +405,7 @@ const RutasPage = () => {
           variant="outlined"
           sx={{
             height: { xs: 24, md: 20 },
-            fontSize: { xs: '0.75rem', md: '0.6875rem' },
+            fontSize: '0.75rem',
             mt: 0.25,
           }}
           label={`Ruta ${ordenDelDia.get(j.id).numero} de ${ordenDelDia.get(j.id).total} del día`}
@@ -385,7 +422,13 @@ const RutasPage = () => {
         color={COLOR_SITUACION[j.resumen?.situacion?.clave] ?? 'default'}
       />
       {j.resumen?.conAtraso > 0 && (
-        <Typography variant="caption" color="warning.main" display="block">
+        <Typography
+          variant="caption"
+          sx={{
+            color: 'warning.main',
+            display: 'block',
+          }}
+        >
           {j.resumen.atrasoMaximoMinutos} min de atraso
         </Typography>
       )}
@@ -401,7 +444,12 @@ const RutasPage = () => {
           value={r?.total ? (100 * r.cumplidas) / r.total : 0}
           sx={{ height: 6, borderRadius: 3, mb: 0.5 }}
         />
-        <Typography variant="caption" color="text.secondary">
+        <Typography
+          variant="caption"
+          sx={{
+            color: 'text.secondary',
+          }}
+        >
           {r?.cumplidas ?? 0} de {r?.total ?? j.paradas.length} paradas
         </Typography>
       </>
@@ -423,7 +471,7 @@ const RutasPage = () => {
         </Button>
         {j.cliente && (
           <Tooltip
-            title={`Trabajar en ${j.cliente.nombre} para despachar, cerrar o repetir esta ruta`}
+            title={`Trabajar en ${j.cliente.nombre} para enviar, cerrar o repetir esta ruta`}
           >
             <Button size="small" onClick={() => guardarClienteAdmin(j.cliente)}>
               Elegir cliente
@@ -438,7 +486,7 @@ const RutasPage = () => {
         </Button>
         {j.estado === 'borrador' && (
           <Button size="small" onClick={() => accion(() => rutasApi.despachar(j.id))}>
-            Despachar
+            {j.conductorUserId ? 'Enviar al conductor' : 'Activar'}
           </Button>
         )}
         {j.estado !== 'borrador' && (
@@ -498,7 +546,13 @@ const RutasPage = () => {
       <TableCell sx={{ minWidth: 120 }}>{avanceJornada(j)}</TableCell>
       <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
         {j.distanciaKm != null ? `${j.distanciaKm} km` : '—'} · {duracion(j.minutosEstimados)}
-        <Typography variant="caption" color="text.secondary" display="block">
+        <Typography
+          variant="caption"
+          sx={{
+            color: 'text.secondary',
+            display: 'block',
+          }}
+        >
           libre {hora(finDe(j))}
         </Typography>
       </TableCell>
@@ -520,12 +574,32 @@ const RutasPage = () => {
 
   const tarjetaJornada = (j) => (
     <Paper key={j.id} variant="outlined" className={classes.tarjeta}>
-      <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
+      <Stack
+        direction="row"
+        spacing={1}
+        sx={{
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+        }}
+      >
         <div>{tituloJornada(j)}</div>
-        <Stack alignItems="flex-end">{situacionJornada(j)}</Stack>
+        <Stack
+          sx={{
+            alignItems: 'flex-end',
+          }}
+        >
+          {situacionJornada(j)}
+        </Stack>
       </Stack>
       {viendoTodos && j.cliente && (
-        <Typography variant="caption" color="primary" display="block" sx={{ mt: 1 }}>
+        <Typography
+          variant="caption"
+          color="primary"
+          sx={{
+            display: 'block',
+            mt: 1,
+          }}
+        >
           {j.cliente.nombre}
         </Typography>
       )}
@@ -533,7 +607,13 @@ const RutasPage = () => {
         {nombreVehiculo(j.traccarDeviceId)} · {nombreConductor(j.conductorUserId)}
       </Typography>
       <div style={{ marginTop: 8 }}>{avanceJornada(j)}</div>
-      <Typography variant="caption" color="text.secondary" display="block">
+      <Typography
+        variant="caption"
+        sx={{
+          color: 'text.secondary',
+          display: 'block',
+        }}
+      >
         {j.distanciaKm != null ? `${j.distanciaKm} km` : '—'} · {duracion(j.minutosEstimados)} ·
         libre {hora(finDe(j))}
       </Typography>
@@ -598,7 +678,7 @@ const RutasPage = () => {
           const ok = await confirmar({
             titulo: `Borrar «${pl.nombre}»`,
             detalle:
-              'Se borra de Mis rutas. Las rutas ya cargadas con estas paradas no cambian, y los puntos siguen en la libreta.',
+              'Se borra de Guardadas. Las rutas ya cargadas con estas paradas no cambian, y los puntos siguen en la libreta.',
             accion: 'Borrar',
           });
           if (ok) accion(() => rutasApi.borrarPlantilla(pl.id));
@@ -670,18 +750,39 @@ const RutasPage = () => {
   const requiereCliente = viendoTodos && [0, 1, 3].includes(seccion);
   // Introducción guiada: sola la primera vez que alguien que planifica entra a Rutas.
   const tour = useTour('rutas', Boolean(perfil?.planifica && !requiereCliente));
-  const secciones = useSeccionesRutas();
+  const puertas = useSeccionesRutas(plantillas.length);
+  // Lo que se hace desde el «+». Mirando todos los clientes no se crea nada: no sería de ninguno.
+  const tareas =
+    perfil?.planifica && !viendoTodos
+      ? [
+          { dibujo: 'entrega', titulo: 'Mandar una ruta', onClick: () => irA(1) },
+          plantillas.length > 0 && {
+            dibujo: 'repetir',
+            titulo: 'Repetir una ruta',
+            onClick: () => irA(0),
+          },
+          perfil.gestionaUsuarios && {
+            dibujo: 'conductor',
+            titulo: 'Agregar un conductor',
+            onClick: () => {
+              irA(3);
+              setNuevoUsuario(true);
+            },
+          },
+          perfil.preparacion?.rutas > 0 && {
+            dibujo: 'buscar',
+            titulo: 'Buscar una entrega',
+            onClick: () => irA(2),
+          },
+        ].filter(Boolean)
+      : null;
 
   // Con un id en la URL se muestra esa jornada en el mapa. Conserva el menú de la izquierda
   // porque se llega desde «Rutas cargadas»: salir del detalle es elegir otra cosa ahí mismo,
   // sin tener que adivinar a dónde lleva el botón de atrás.
   if (id) {
     return (
-      <LayoutServicio
-        secciones={secciones}
-        menu={<RutasMenu secciones={secciones} />}
-        breadcrumbs={['Rutas', 'Detalle de la ruta']}
-      >
+      <LayoutServicio servicio="rutas" puertas={puertas} tareas={tareas}>
         <div className={classes.cuerpo}>
           <JornadaMapa jornadaId={id} />
         </div>
@@ -691,18 +792,13 @@ const RutasPage = () => {
 
   return (
     <LayoutServicio
-      secciones={secciones}
-      menu={
-        <div data-tour="menu">
-          <RutasMenu secciones={secciones} />
-        </div>
-      }
-      breadcrumbs={['Rutas']}
+      servicio="rutas"
+      puertas={puertas}
+      tareas={tareas}
+      demo={perfil?.demo}
+      onIntroduccion={perfil?.planifica && !requiereCliente ? tour.abrir : null}
+      selector={admin && <SelectorCliente servicio="rutas" cliente={clienteElegido} />}
     >
-      {admin && <SelectorCliente servicio="rutas" cliente={clienteElegido} />}
-      {perfil?.planifica && !requiereCliente && (
-        <BarraIntroduccion demo={perfil.demo} onAbrir={tour.abrir} />
-      )}
       <TourGuiado
         abierto={tour.abierto}
         onCerrar={tour.cerrar}
@@ -712,7 +808,8 @@ const RutasPage = () => {
           demo: perfil?.demo,
         })}
       />
-      {cargando && <LinearProgress />}
+      {cargando && !perfil && <Espera sx={{ p: 2 }} />}
+      {cargando && perfil && <LinearProgress />}
       {error && (
         <Alert severity="error" onClose={() => setError('')} sx={{ m: 2 }}>
           {error}
@@ -748,6 +845,17 @@ const RutasPage = () => {
         // La clave hace que cambiar de cliente arranque cada sección de cero: sin eso, el
         // planificador conservaría el vehículo o las paradas del cliente anterior.
         <div className={classes.cuerpo} key={clienteId ?? 'todos'} data-tour="contenido">
+          <PestanasRutas />
+          {PARA_QUE[seccion] && !conductorId && (
+            <Box sx={{ px: 2, pt: 2, flexShrink: 0 }}>
+              <Typography variant="h5" component="h1" sx={{ fontWeight: 600 }}>
+                {PARA_QUE[seccion].titulo}
+              </Typography>
+              <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                {PARA_QUE[seccion].texto}
+              </Typography>
+            </Box>
+          )}
           {seccion === 0 && (
             <>
               {plantillas.length > 1 && (
@@ -782,76 +890,59 @@ const RutasPage = () => {
                   </TextField>
                 </Stack>
               )}
-              {angosta ? (
-                <div className={classes.tarjetas}>
-                  {plantillasVisibles.map((pl) => (
-                    <Paper key={pl.id} variant="outlined" className={classes.tarjeta}>
-                      <Typography variant="body2" fontWeight={600}>
-                        {pl.nombre}
-                      </Typography>
-                      <Typography variant="caption" color="text.secondary" display="block">
-                        {usoDePlantilla(pl)}
-                      </Typography>
-                      <Typography
-                        variant="caption"
-                        color="text.secondary"
-                        display="block"
-                        sx={{ mt: 1 }}
-                      >
-                        {pl.puntos.length} paradas: {pl.puntos.map((x) => x.nombre).join(' → ')}
-                      </Typography>
-                      <div className={classes.botones}>{accionesPlantilla(pl)}</div>
-                    </Paper>
-                  ))}
-                  {plantillas.length === 0 && !cargando && (
-                    <Typography variant="body2" color="text.secondary">
-                      {SIN_PLANTILLAS}
-                    </Typography>
-                  )}
-                </div>
-              ) : (
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Ruta</TableCell>
-                      <TableCell>Paradas</TableCell>
-                      <TableCell>Recorrido</TableCell>
-                      <TableCell align="right" />
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {plantillasVisibles.map((pl) => (
-                      <TableRow key={pl.id} hover>
-                        <TableCell>
-                          <Typography variant="body2" fontWeight={600}>
-                            {pl.nombre}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            {usoDePlantilla(pl)}
-                          </Typography>
-                        </TableCell>
-                        <TableCell>{pl.puntos.length}</TableCell>
-                        <TableCell>
-                          <Typography variant="caption" color="text.secondary">
-                            {pl.puntos.map((x) => x.nombre).join(' → ')}
-                          </Typography>
-                        </TableCell>
-                        <TableCell align="right" sx={{ whiteSpace: 'nowrap' }}>
-                          {accionesPlantilla(pl)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                    {plantillas.length === 0 && !cargando && (
-                      <TableRow>
-                        <TableCell colSpan={4}>
-                          <Typography variant="body2" color="text.secondary">
-                            {SIN_PLANTILLAS}
-                          </Typography>
-                        </TableCell>
-                      </TableRow>
-                    )}
-                  </TableBody>
-                </Table>
+              {/* Tarjetas en todos los tamaños, cada una con la forma de su ruta: se reconoce
+                  antes de leer el nombre, igual que los recorridos de Transporte. */}
+              <Box
+                component="ul"
+                sx={{
+                  listStyle: 'none',
+                  m: 0,
+                  p: 2,
+                  display: 'grid',
+                  gap: 1.5,
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 340px), 1fr))',
+                }}
+              >
+                {plantillasVisibles.map((pl) => (
+                  <Box
+                    component="li"
+                    key={pl.id}
+                    sx={{
+                      p: 1.5,
+                      borderRadius: 3,
+                      border: 2,
+                      borderColor: 'divider',
+                      bgcolor: 'background.paper',
+                    }}
+                  >
+                    <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+                      <Silueta
+                        puntos={siluetaDe(pl.puntos.map((x) => [x.latitud, x.longitud]))}
+                        lado={64}
+                      />
+                      <Box sx={{ minWidth: 0, flexGrow: 1 }}>
+                        <Typography sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>
+                          {pl.nombre}
+                        </Typography>
+                        <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                          {usoDePlantilla(pl)}
+                        </Typography>
+                        <Typography
+                          variant="body2"
+                          sx={{ color: 'text.secondary', mt: 0.5, overflowWrap: 'anywhere' }}
+                        >
+                          {pl.puntos.length} paradas: {pl.puntos.map((x) => x.nombre).join(' → ')}
+                        </Typography>
+                      </Box>
+                    </Stack>
+                    <div className={classes.botones}>{accionesPlantilla(pl)}</div>
+                  </Box>
+                ))}
+              </Box>
+              {plantillas.length === 0 && !cargando && (
+                <Typography variant="body2" sx={{ color: 'text.secondary', px: 2 }}>
+                  {SIN_PLANTILLAS}
+                </Typography>
               )}
             </>
           )}
@@ -867,6 +958,26 @@ const RutasPage = () => {
             />
           )}
 
+          {seccion === HOY && (
+            <HoyRutas
+              preparacion={perfil?.preparacion}
+              gestionaUsuarios={perfil?.gestionaUsuarios}
+              cuenta={perfil?.clienteElegido?.id ?? perfil?.usuario?.id}
+              onNuevoConductor={() => setNuevoUsuario(true)}
+              vehiculos={perfil?.vehiculos ?? []}
+              nombreVehiculo={nombreVehiculo}
+              nombreConductor={nombreConductor}
+              plantillas={plantillas}
+              puedeActuar={!viendoTodos}
+              onNueva={() => irA(1)}
+              onUsar={(pl) => {
+                setPrecarga({ nombre: pl.nombre, puntoIds: pl.puntos.map((x) => x.id) });
+                irA(1);
+              }}
+              onCambio={cargar}
+            />
+          )}
+
           {seccion === 4 && <Avisos />}
 
           {seccion === 3 && conductorId && <ConductorFicha conductorId={Number(conductorId)} />}
@@ -875,13 +986,14 @@ const RutasPage = () => {
             <>
               <Stack
                 direction="row"
-                justifyContent="space-between"
-                alignItems="center"
-                sx={{ p: 2, pb: 1 }}
+                sx={{
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  p: 2,
+                  pb: 1,
+                }}
               >
-                <Typography variant="body2" color="text.secondary">
-                  Conductores y encargados de tu cuenta.
-                </Typography>
+                <span />
                 {perfil?.gestionaUsuarios && (
                   <Button
                     variant="contained"
@@ -901,26 +1013,36 @@ const RutasPage = () => {
                       variant="outlined"
                       className={classes.tarjeta}
                       sx={c.rol === 'conductor' ? { cursor: 'pointer' } : undefined}
-                      onClick={
+                      {...conTeclado(
                         c.rol === 'conductor'
                           ? () => navigate(`/rutas/usuarios/${c.id}`)
-                          : undefined
-                      }
+                          : undefined,
+                      )}
                     >
                       <Stack
                         direction="row"
-                        justifyContent="space-between"
-                        alignItems="flex-start"
                         spacing={1}
+                        sx={{
+                          justifyContent: 'space-between',
+                          alignItems: 'flex-start',
+                        }}
                       >
-                        <div>
-                          <Typography variant="body2" fontWeight={600}>
+                        <Cara persona={c} lado={40} />
+                        <div style={{ flexGrow: 1, minWidth: 0 }}>
+                          <Typography
+                            variant="body2"
+                            sx={{
+                              fontWeight: 600,
+                            }}
+                          >
                             {c.nombre}
                           </Typography>
                           <Typography
                             variant="caption"
-                            color="text.secondary"
-                            sx={{ wordBreak: 'break-all' }}
+                            sx={{
+                              color: 'text.secondary',
+                              wordBreak: 'break-all',
+                            }}
                           >
                             {c.correo}
                           </Typography>
@@ -930,18 +1052,22 @@ const RutasPage = () => {
                       {c.rol === 'conductor' && (
                         <Typography
                           variant="caption"
-                          color="text.secondary"
-                          display="block"
-                          sx={{ mt: 1 }}
+                          sx={{
+                            color: 'text.secondary',
+                            display: 'block',
+                            mt: 1,
+                          }}
                         >
                           Horario: {horarioDeUsuario(c)} · Hoy: {hoyDeUsuario(c)}
                         </Typography>
                       )}
                       <Typography
                         variant="caption"
-                        color="text.secondary"
-                        display="block"
-                        sx={{ mt: 0.5 }}
+                        sx={{
+                          color: 'text.secondary',
+                          display: 'block',
+                          mt: 0.5,
+                        }}
                       >
                         {puedeUsuario(c)}
                       </Typography>
@@ -952,7 +1078,12 @@ const RutasPage = () => {
                     </Paper>
                   ))}
                   {(perfil?.conductores ?? []).length === 0 && !cargando && (
-                    <Typography variant="body2" color="text.secondary">
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        color: 'text.secondary',
+                      }}
+                    >
                       {SIN_USUARIOS}
                     </Typography>
                   )}
@@ -978,16 +1109,19 @@ const RutasPage = () => {
                         // El perfil es de los conductores: un encargado no maneja, no hay semana ni
                         // entregas que mostrar.
                         sx={c.rol === 'conductor' ? { cursor: 'pointer' } : undefined}
-                        onClick={
+                        {...conTeclado(
                           c.rol === 'conductor'
                             ? () => navigate(`/rutas/usuarios/${c.id}`)
-                            : undefined
-                        }
+                            : undefined,
+                        )}
                       >
                         <TableCell>
-                          <Typography variant="body2" fontWeight={600}>
-                            {c.nombre}
-                          </Typography>
+                          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+                            <Cara persona={c} lado={32} />
+                            <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                              {c.nombre}
+                            </Typography>
+                          </Stack>
                           {c.rol === 'conductor' && (
                             <Typography variant="caption" color="primary">
                               Ver perfil
@@ -997,17 +1131,32 @@ const RutasPage = () => {
                         <TableCell>{c.correo}</TableCell>
                         <TableCell>{rolDeUsuario(c)}</TableCell>
                         <TableCell>
-                          <Typography variant="caption" color="text.secondary">
+                          <Typography
+                            variant="caption"
+                            sx={{
+                              color: 'text.secondary',
+                            }}
+                          >
                             {horarioDeUsuario(c)}
                           </Typography>
                         </TableCell>
                         <TableCell>
-                          <Typography variant="caption" color="text.secondary">
+                          <Typography
+                            variant="caption"
+                            sx={{
+                              color: 'text.secondary',
+                            }}
+                          >
                             {hoyDeUsuario(c)}
                           </Typography>
                         </TableCell>
                         <TableCell>
-                          <Typography variant="caption" color="text.secondary">
+                          <Typography
+                            variant="caption"
+                            sx={{
+                              color: 'text.secondary',
+                            }}
+                          >
                             {puedeUsuario(c)}
                           </Typography>
                         </TableCell>
@@ -1019,7 +1168,12 @@ const RutasPage = () => {
                     {(perfil?.conductores ?? []).length === 0 && !cargando && (
                       <TableRow>
                         <TableCell colSpan={7}>
-                          <Typography variant="body2" color="text.secondary">
+                          <Typography
+                            variant="body2"
+                            sx={{
+                              color: 'text.secondary',
+                            }}
+                          >
                             {SIN_USUARIOS}
                           </Typography>
                         </TableCell>
@@ -1031,7 +1185,23 @@ const RutasPage = () => {
             </>
           )}
 
-          {seccion === 2 && (
+          {/* Sin ninguna ruta todavía, filtros y una tabla vacía no dicen nada: se explica qué va a
+              haber acá y se lleva a armar la primera. */}
+          {seccion === 2 && perfil?.preparacion?.rutas === 0 && !clave && (
+            <Box sx={{ px: 2, pb: 2 }}>
+              <Typography sx={{ color: 'text.secondary', mb: 2, maxWidth: 560 }}>
+                Todavía no hay rutas. Cuando armes una, acá vas a poder buscar qué se entregó, a qué
+                hora y quién lo hizo, y exportarlo.
+              </Typography>
+              {!viendoTodos && (
+                <Button variant="contained" onClick={() => irA(1)}>
+                  Armar la primera ruta
+                </Button>
+              )}
+            </Box>
+          )}
+
+          {seccion === 2 && !(perfil?.preparacion?.rutas === 0 && !clave) && (
             <>
               <FiltrosRutas
                 filtros={filtros}
@@ -1049,7 +1219,13 @@ const RutasPage = () => {
                   {!filtros.orden || filtros.orden.startsWith('fecha')
                     ? porFecha.map(([f, lista]) => (
                         <Fragment key={f}>
-                          <Typography variant="caption" fontWeight={600} color="text.secondary">
+                          <Typography
+                            variant="caption"
+                            sx={{
+                              fontWeight: 600,
+                              color: 'text.secondary',
+                            }}
+                          >
                             {fecha(f)} · {lista.length} {lista.length === 1 ? 'ruta' : 'rutas'}
                           </Typography>
                           {lista.map((j) => tarjetaJornada(j))}
@@ -1057,10 +1233,15 @@ const RutasPage = () => {
                       ))
                     : jornadas.map((j) => tarjetaJornada(j))}
                   {jornadas.length === 0 && !cargando && (
-                    <Typography variant="body2" color="text.secondary">
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        color: 'text.secondary',
+                      }}
+                    >
                       {clave
                         ? 'Ninguna ruta coincide con lo que buscás.'
-                        : 'Todavía no hay rutas. Armá una en «Planificar».'}
+                        : 'Todavía no hay rutas. Armá una en «Nueva ruta».'}
                     </Typography>
                   )}
                 </div>
@@ -1089,7 +1270,12 @@ const RutasPage = () => {
                                 colSpan={viendoTodos ? 8 : 7}
                                 sx={{ backgroundColor: 'action.hover', py: 0.5 }}
                               >
-                                <Typography variant="caption" fontWeight={600}>
+                                <Typography
+                                  variant="caption"
+                                  sx={{
+                                    fontWeight: 600,
+                                  }}
+                                >
                                   {fecha(f)} · {lista.length}{' '}
                                   {lista.length === 1 ? 'ruta' : 'rutas'}
                                 </Typography>
@@ -1102,10 +1288,15 @@ const RutasPage = () => {
                     {jornadas.length === 0 && !cargando && (
                       <TableRow>
                         <TableCell colSpan={viendoTodos ? 8 : 7}>
-                          <Typography variant="body2" color="text.secondary">
+                          <Typography
+                            variant="body2"
+                            sx={{
+                              color: 'text.secondary',
+                            }}
+                          >
                             {clave
                               ? 'Ninguna ruta coincide con lo que buscás.'
-                              : 'Todavía no hay rutas. Armá una en «Planificar».'}
+                              : 'Todavía no hay rutas. Armá una en «Nueva ruta».'}
                           </Typography>
                         </TableCell>
                       </TableRow>
@@ -1114,7 +1305,12 @@ const RutasPage = () => {
                 </Table>
               )}
               {totalRutas > POR_PAGINA && (
-                <Stack alignItems="center" sx={{ py: 2 }}>
+                <Stack
+                  sx={{
+                    alignItems: 'center',
+                    py: 2,
+                  }}
+                >
                   <Pagination
                     count={Math.ceil(totalRutas / POR_PAGINA)}
                     page={pagina}

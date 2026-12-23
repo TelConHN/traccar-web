@@ -8,7 +8,6 @@ import {
   Box,
   Button,
   Chip,
-  LinearProgress,
   Menu,
   MenuItem,
   Stack,
@@ -28,6 +27,8 @@ import { useEffectAsync } from '../reactHelper';
 import { exportarExcelTransporte, exportarCsvTransporte } from './exportar';
 import { ESTADO_VIAJE } from './ViajeDetalle';
 import transporteApi from './api';
+import Espera from '../servicios/Espera';
+import { comoBoton, conTeclado } from '../servicios/teclado';
 
 const hoy = () => new Date().toLocaleDateString('en-CA');
 const haceDias = (n) => new Date(Date.now() - n * 24 * 60 * 60 * 1000).toLocaleDateString('en-CA');
@@ -86,17 +87,34 @@ const TablaGrupo = ({ filas, etiqueta }) => (
 
 const Cifra = ({ etiqueta, children }) => (
   <div>
-    <Typography variant="caption" color="text.secondary" display="block">
+    <Typography
+      variant="caption"
+      sx={{
+        color: 'text.secondary',
+        display: 'block',
+      }}
+    >
       {etiqueta}
     </Typography>
-    <Typography variant="body2" fontWeight={600}>
+    <Typography
+      variant="body2"
+      sx={{
+        fontWeight: 600,
+      }}
+    >
       {children}
     </Typography>
   </div>
 );
 
 const SinViajes = () => (
-  <Typography color="text.secondary" align="center" sx={{ py: 3 }}>
+  <Typography
+    align="center"
+    sx={{
+      color: 'text.secondary',
+      py: 3,
+    }}
+  >
     Sin viajes terminados en estos días.
   </Typography>
 );
@@ -109,9 +127,27 @@ const TarjetasGrupo = ({ filas }) =>
     <Stack spacing={1.5}>
       {filas.map((g) => (
         <Paper key={g.clave} variant="outlined" sx={{ p: 1.5 }}>
-          <Stack direction="row" justifyContent="space-between" spacing={1} alignItems="baseline">
-            <Typography fontWeight={600}>{g.nombre}</Typography>
-            <Typography fontWeight={600} sx={{ whiteSpace: 'nowrap' }}>
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{
+              justifyContent: 'space-between',
+              alignItems: 'baseline',
+            }}
+          >
+            <Typography
+              sx={{
+                fontWeight: 600,
+              }}
+            >
+              {g.nombre}
+            </Typography>
+            <Typography
+              sx={{
+                fontWeight: 600,
+                whiteSpace: 'nowrap',
+              }}
+            >
               {g.paradas ? `${Math.round((g.seDetuvo / g.paradas) * 100)} %` : '—'}
             </Typography>
           </Stack>
@@ -168,20 +204,30 @@ const Reportes = ({ perfil }) => {
       <Stack
         direction={{ xs: 'column', sm: 'row' }}
         spacing={1.5}
-        justifyContent="space-between"
-        alignItems={{ sm: 'center' }}
-        sx={{ mb: 1.5 }}
+        sx={{
+          justifyContent: 'space-between',
+          alignItems: { sm: 'center' },
+          mb: 1.5,
+        }}
       >
-        <Typography variant="h5" component="h1" fontWeight={600}>
+        <Typography
+          variant="h5"
+          component="h1"
+          sx={{
+            fontWeight: 600,
+          }}
+        >
           Reportes
         </Typography>
         <Stack
           direction="row"
           spacing={1}
-          alignItems="center"
           useFlexGap
-          flexWrap="wrap"
-          sx={{ '& .MuiTextField-root': { flex: { xs: '1 1 130px', sm: '0 0 auto' } } }}
+          sx={{
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            '& .MuiTextField-root': { flex: { xs: '1 1 130px', sm: '0 0 auto' } },
+          }}
         >
           <TextField
             type="date"
@@ -247,7 +293,7 @@ const Reportes = ({ perfil }) => {
         <Tab label="Por conductor" />
         <Tab label={`Viajes · ${reporte?.viajes.length ?? 0}`} />
       </Tabs>
-      {!reporte && !error && <LinearProgress />}
+      {!reporte && !error && <Espera />}
       {error && <Alert severity="error">{error}</Alert>}
       {reporte && telefono && (
         <>
@@ -264,17 +310,23 @@ const Reportes = ({ perfil }) => {
                     key={v.viajeId}
                     variant="outlined"
                     sx={{ p: 1.5, cursor: 'pointer' }}
-                    onClick={() => navigate(`/transporte/viajes/${v.viajeId}`)}
+                    {...comoBoton(() => navigate(`/transporte/viajes/${v.viajeId}`))}
                   >
                     <Stack
                       direction="row"
-                      justifyContent="space-between"
-                      alignItems="center"
                       useFlexGap
-                      flexWrap="wrap"
-                      columnGap={1}
+                      sx={{
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        columnGap: 1,
+                      }}
                     >
-                      <Typography fontWeight={600}>
+                      <Typography
+                        sx={{
+                          fontWeight: 600,
+                        }}
+                      >
                         {v.linea} · {v.variante}
                       </Typography>
                       <Chip
@@ -283,10 +335,20 @@ const Reportes = ({ perfil }) => {
                         label={ESTADO_VIAJE[v.estado]?.texto ?? v.estado}
                       />
                     </Stack>
-                    <Typography variant="body2" color="text.secondary">
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        color: 'text.secondary',
+                      }}
+                    >
                       {String(v.fecha).slice(0, 10)} · {hora(v.inicioEn)}–{hora(v.finEn)}
                     </Typography>
-                    <Typography variant="body2" color="text.secondary">
+                    <Typography
+                      variant="body2"
+                      sx={{
+                        color: 'text.secondary',
+                      }}
+                    >
                       {v.vehiculo} · {v.conductor ?? 'Sin conductor'}
                     </Typography>
                     <Box
@@ -337,7 +399,7 @@ const Reportes = ({ perfil }) => {
                     key={v.viajeId}
                     hover
                     sx={{ cursor: 'pointer' }}
-                    onClick={() => navigate(`/transporte/viajes/${v.viajeId}`)}
+                    {...conTeclado(() => navigate(`/transporte/viajes/${v.viajeId}`))}
                   >
                     <TableCell>{String(v.fecha).slice(0, 10)}</TableCell>
                     <TableCell>

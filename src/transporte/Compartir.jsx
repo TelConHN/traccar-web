@@ -18,7 +18,6 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  LinearProgress,
   List,
   ListItem,
   ListItemText,
@@ -36,12 +35,24 @@ import PrintIcon from '@mui/icons-material/Print';
 import { useEffectAsync } from '../reactHelper';
 import { useConfirmar } from '../servicios/Confirmar';
 import { OPERACIONES } from './operaciones';
+import EnviarEnlaces from './EnviarEnlaces';
+import { useGuia } from './GuiaPasos';
 import transporteApi from './api';
+import Espera from '../servicios/Espera';
 
 const CLASE = {
-  personal: 'Personal',
+  // Queda en la lista si la cuenta llevaba pasajeros y pasó a ruta pública.
+  personal: 'De una persona',
   grupo: 'De grupo',
   recorrido: 'Recorrido público',
+};
+
+/// El número como lo pide WhatsApp: con código de país. Uno de ocho cifras es de Honduras. Sin
+/// teléfono, WhatsApp pregunta a quién mandárselo.
+const telefonoWhatsApp = (t) => {
+  const n = String(t ?? '').replace(/\D/g, '');
+  if (n.length === 8) return `504${n}`;
+  return n.length > 8 ? n : '';
 };
 
 const fecha = (d) =>
@@ -58,6 +69,7 @@ const mensaje = (operacion, clase, etiqueta, url) => {
 };
 
 const Compartir = ({ operacion }) => {
+  const { manda } = useGuia();
   const op = OPERACIONES[operacion];
   const hayPasajeros = Boolean(op?.pasajeros);
   const [enlaces, setEnlaces] = useState(null);
@@ -67,6 +79,8 @@ const Compartir = ({ operacion }) => {
   const [error, setError] = useState('');
   const [nuevo, setNuevo] = useState(null);
   const [recienCreado, setRecienCreado] = useState(null);
+  // A quién se le está mandando y quiénes siguen: «Siguiente» crea el enlace de la próxima familia.
+  const [envio, setEnvio] = useState({ actual: null, cola: [] });
   const [guardando, setGuardando] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const campoEnlaceRef = useRef(null);
@@ -96,7 +110,31 @@ const Compartir = ({ operacion }) => {
       .filter((x) => x.contactoId === p.contactoId)
       .map((x) => x.nombre)
       .join(', '),
+    sinParada: pasajeros
+      .filter((x) => x.contactoId === p.contactoId)
+      .every((x) => x.asignaciones.length === 0),
+    persona: p.contacto?.personas?.[0]?.nombre ?? null,
+    telefono: p.contacto?.personas?.find((x) => x.telefono)?.telefono ?? null,
   }));
+  const otros = (enlaces ?? []).filter((e) => !hayPasajeros || e.clase !== 'personal');
+
+  const enviar = async (lista) => {
+    const [actual, ...cola] = lista;
+    setGuardando(true);
+    setError('');
+    try {
+      const e = await transporteApi.crearEnlace({ clase: 'personal', contactoId: actual.id });
+      setCopiado(false);
+      setEnvio({ actual, cola });
+      setRecienCreado(e);
+      await cargar();
+    } catch (err) {
+      setRecienCreado(null);
+      setError(err.message);
+    } finally {
+      setGuardando(false);
+    }
+  };
   const variantes = lineas.flatMap((l) =>
     l.variantes.map((v) => ({ id: v.id, nombre: `${l.nombre} · ${v.nombre}` })),
   );
@@ -106,12 +144,12 @@ const Compartir = ({ operacion }) => {
     setError('');
     try {
       const datos = { clase: nuevo.clase };
-      if (nuevo.clase === 'personal') datos.contactoId = nuevo.destino;
       if (nuevo.clase === 'grupo') datos.grupoId = nuevo.destino;
       if (nuevo.clase === 'recorrido') datos.varianteId = nuevo.destino;
       if (nuevo.venceEn) datos.venceEn = nuevo.venceEn;
       const e = await transporteApi.crearEnlace(datos);
       setNuevo(null);
+      setEnvio({ actual: null, cola: [] });
       setCopiado(false);
       setRecienCreado(e);
       await cargar();
@@ -122,18 +160,19 @@ const Compartir = ({ operacion }) => {
     }
   };
 
-  const regenerar = async (e) => {
+  const regenerar = async (e, actual = null) => {
     // Reactivar uno vencido no le quita nada a nadie; regenerar uno vigente, sí.
     if (e.vigente) {
       const ok = await confirmar({
-        titulo: 'Regenerar este enlace',
+        titulo: 'Mandar un enlace nuevo',
         detalle: `El enlace que ya tiene ${e.etiqueta} deja de funcionar y hay que mandarle el nuevo.`,
-        accion: 'Regenerar',
+        accion: 'Crear el nuevo',
       });
       if (!ok) return;
     }
     try {
       setCopiado(false);
+      setEnvio({ actual, cola: [] });
       setRecienCreado(await transporteApi.regenerarEnlace(e.id));
       await cargar();
     } catch (err) {
@@ -143,9 +182,9 @@ const Compartir = ({ operacion }) => {
 
   const revocar = async (e) => {
     const ok = await confirmar({
-      titulo: 'Revocar este enlace',
+      titulo: 'Cortar este enlace',
       detalle: `${e.etiqueta} deja de ver el seguimiento al instante.`,
-      accion: 'Revocar',
+      accion: 'Cortar',
     });
     if (!ok) return;
     try {
@@ -168,77 +207,122 @@ const Compartir = ({ operacion }) => {
   };
 
   const url = recienCreado ? `${window.location.origin}/seguir/${recienCreado.codigo}` : '';
-  const opcionesDestino = !nuevo
-    ? []
-    : nuevo.clase === 'personal'
-      ? contactos
-      : nuevo.clase === 'grupo'
-        ? grupos
-        : variantes;
+  const opcionesDestino = !nuevo ? [] : nuevo.clase === 'grupo' ? grupos : variantes;
 
   return (
     <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 1280 }}>
       <Stack
         direction={{ xs: 'column', sm: 'row' }}
         spacing={1.5}
-        justifyContent="space-between"
-        alignItems={{ sm: 'center' }}
-        sx={{ mb: 2 }}
+        sx={{
+          justifyContent: 'space-between',
+          alignItems: { sm: 'center' },
+          mb: 2,
+        }}
       >
         <div>
-          <Typography variant="h5" component="h1" fontWeight={600}>
-            Compartir seguimiento
+          <Typography
+            variant="h5"
+            component="h1"
+            sx={{
+              fontWeight: 600,
+            }}
+          >
+            {hayPasajeros ? 'Enlaces para seguir el bus' : 'Enlace público'}
           </Typography>
-          <Typography variant="body2" color="text.secondary">
-            Enlaces para ver el bus sin usuario ni contraseña. Cada uno muestra solo lo suyo, y solo
-            en horario de ruta.
+          <Typography
+            variant="body2"
+            sx={{
+              color: 'text.secondary',
+            }}
+          >
+            {hayPasajeros
+              ? `Cada ${op.pasajeros.quien} recibe el suyo por WhatsApp y ve por dónde viene su bus, sin instalar nada. Solo funciona en horario de ruta.`
+              : 'Cualquiera con el enlace ve por dónde viene el bus, sin instalar nada. Solo funciona en horario de ruta.'}
           </Typography>
         </div>
-        <Button
-          variant="contained"
-          onClick={() =>
-            setNuevo({ clase: hayPasajeros ? 'personal' : 'recorrido', destino: '', venceEn: '' })
-          }
-        >
-          Nuevo enlace
-        </Button>
+        {!hayPasajeros && (
+          <Button
+            variant={manda ? 'outlined' : 'contained'}
+            onClick={() => setNuevo({ clase: 'recorrido', destino: '', venceEn: '' })}
+          >
+            Crear enlace
+          </Button>
+        )}
       </Stack>
 
-      {!enlaces && !error && <LinearProgress />}
+      {!enlaces && !error && <Espera />}
       {error && !nuevo && (
         <Alert severity="error" onClose={() => setError('')} sx={{ mb: 1 }}>
           {error}
         </Alert>
       )}
-      {enlaces && enlaces.length === 0 && (
+      {enlaces && hayPasajeros && contactos.length === 0 && (
         <Alert severity="info">
-          {hayPasajeros
-            ? `Todavía no compartiste ningún enlace. Creá uno por ${op.pasajeros.singular} (o por familia) y mandalo por WhatsApp.`
-            : 'Todavía no publicaste ningún recorrido. Creá un enlace y pegalo en tus redes o imprimí el QR para las paradas.'}
+          Primero cargá {op.pasajeros.plural.toLowerCase()}: acá aparece cada {op.pasajeros.quien}{' '}
+          con su botón para mandarle el enlace.
+        </Alert>
+      )}
+      {enlaces && contactos.length > 0 && (
+        <EnviarEnlaces
+          contactos={contactos}
+          enlaces={enlaces}
+          palabras={op.pasajeros}
+          onEnviar={enviar}
+          onCambiar={regenerar}
+          onCortar={revocar}
+        />
+      )}
+      {enlaces && hayPasajeros && (
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          spacing={1}
+          sx={{ alignItems: { sm: 'center' }, justifyContent: 'space-between', mt: 4, mb: 1 }}
+        >
+          <div>
+            <Typography variant="subtitle1" component="h2" sx={{ fontWeight: 600 }}>
+              Otros enlaces
+            </Typography>
+            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+              Para un supervisor o una empresa que ve todos sus buses, o uno público del recorrido.
+            </Typography>
+          </div>
+          <Button
+            variant="outlined"
+            onClick={() => setNuevo({ clase: 'grupo', destino: '', venceEn: '' })}
+          >
+            Crear otro enlace
+          </Button>
+        </Stack>
+      )}
+      {enlaces && !hayPasajeros && otros.length === 0 && (
+        <Alert severity="info">
+          Todavía no publicaste ningún recorrido. Creá el enlace y pegalo en tus redes, o imprimí el
+          QR para las paradas.
         </Alert>
       )}
 
-      {enlaces && enlaces.length > 0 && (
+      {otros.length > 0 && (
         <List disablePadding component={Paper} variant="outlined">
-          {enlaces.map((e, i) => (
-            <ListItem key={e.id} divider={i < enlaces.length - 1} sx={{ flexWrap: 'wrap', gap: 1 }}>
+          {otros.map((e, i) => (
+            <ListItem key={e.id} divider={i < otros.length - 1} sx={{ flexWrap: 'wrap', gap: 1 }}>
               <ListItemText
                 primary={e.etiqueta}
-                secondary={`${CLASE[e.clase]} · ${e.vigente ? `vence el ${fecha(e.venceEn)}` : e.revocadoEn ? 'revocado' : 'no vigente'} · ${e.usos} ${e.usos === 1 ? 'visita' : 'visitas'}${e.ultimoUsoEn ? `, última el ${fecha(e.ultimoUsoEn)}` : ''}`}
+                secondary={`${CLASE[e.clase]} · ${e.vigente ? `vence el ${fecha(e.venceEn)}` : e.revocadoEn ? 'cortado' : 'vencido'} · ${e.usos} ${e.usos === 1 ? 'visita' : 'visitas'}${e.ultimoUsoEn ? `, última el ${fecha(e.ultimoUsoEn)}` : ''}`}
                 sx={{ minWidth: 220 }}
               />
               <Stack direction="row" spacing={1}>
                 <Chip
                   size="small"
                   color={e.vigente ? 'success' : 'default'}
-                  label={e.vigente ? 'Vigente' : 'No vigente'}
+                  label={e.vigente ? 'Funciona' : 'No funciona'}
                 />
                 <Button size="small" onClick={() => regenerar(e)}>
-                  {e.vigente ? 'Regenerar' : 'Reactivar'}
+                  {e.vigente ? 'Cambiar' : 'Volver a activar'}
                 </Button>
                 {e.vigente && (
                   <Button size="small" color="error" onClick={() => revocar(e)}>
-                    Revocar
+                    Cortar
                   </Button>
                 )}
               </Stack>
@@ -265,13 +349,15 @@ const Compartir = ({ operacion }) => {
                 value={nuevo.clase}
                 onChange={(_, v) => v && setNuevo({ ...nuevo, clase: v, destino: '' })}
               >
-                {hayPasajeros && <ToggleButton value="personal">Personal</ToggleButton>}
-                {hayPasajeros && <ToggleButton value="grupo">De grupo</ToggleButton>}
+                {hayPasajeros && <ToggleButton value="grupo">Para un grupo</ToggleButton>}
                 <ToggleButton value="recorrido">Recorrido público</ToggleButton>
               </ToggleButtonGroup>
-              <Typography variant="body2" color="text.secondary">
-                {nuevo.clase === 'personal' &&
-                  'Su bus en vivo mientras hace su recorrido (y 15 min antes), su parada y cuántos minutos faltan. Nada más.'}
+              <Typography
+                variant="body2"
+                sx={{
+                  color: 'text.secondary',
+                }}
+              >
                 {nuevo.clase === 'grupo' &&
                   'Todos los buses que atienden a ese grupo, en su horario. Nunca muestra paradas privadas.'}
                 {nuevo.clase === 'recorrido' &&
@@ -280,13 +366,7 @@ const Compartir = ({ operacion }) => {
               <TextField
                 select
                 size="small"
-                label={
-                  nuevo.clase === 'personal'
-                    ? `Para quién`
-                    : nuevo.clase === 'grupo'
-                      ? 'Grupo'
-                      : 'Recorrido'
-                }
+                label={nuevo.clase === 'grupo' ? 'Grupo' : 'Recorrido'}
                 value={nuevo.destino}
                 onChange={(e) => setNuevo({ ...nuevo, destino: e.target.value })}
               >
@@ -298,10 +378,8 @@ const Compartir = ({ operacion }) => {
               </TextField>
               {opcionesDestino.length === 0 && (
                 <Alert severity="info">
-                  {nuevo.clase === 'personal' &&
-                    `Primero cargá ${op?.pasajeros?.plural.toLowerCase() ?? 'pasajeros'}.`}
                   {nuevo.clase === 'grupo' && 'Primero creá un grupo.'}
-                  {nuevo.clase === 'recorrido' && 'Primero grabá un recorrido.'}
+                  {nuevo.clase === 'recorrido' && 'Primero creá un recorrido.'}
                 </Alert>
               )}
               <TextField
@@ -330,11 +408,29 @@ const Compartir = ({ operacion }) => {
         fullWidth
         maxWidth="xs"
       >
-        <DialogTitle>Enlace listo</DialogTitle>
+        <DialogTitle>
+          Enlace listo
+          {envio.cola.length > 0 && (
+            <Typography component="span" sx={{ color: 'text.secondary', ml: 1 }}>
+              · faltan {envio.cola.length}
+            </Typography>
+          )}
+        </DialogTitle>
         <DialogContent>
           {recienCreado && (
-            <Stack spacing={1.5} alignItems="center" className="imprimible">
-              <Typography fontWeight={600} textAlign="center">
+            <Stack
+              spacing={1.5}
+              className="imprimible"
+              sx={{
+                alignItems: 'center',
+              }}
+            >
+              <Typography
+                sx={{
+                  fontWeight: 600,
+                  textAlign: 'center',
+                }}
+              >
                 {recienCreado.etiqueta}
               </Typography>
               <Box sx={{ p: 1.5, bgcolor: '#fff', borderRadius: 1 }}>
@@ -349,29 +445,38 @@ const Compartir = ({ operacion }) => {
                 onFocus={(e) => e.target.select()}
               />
               <Alert severity="warning" sx={{ width: '100%' }}>
-                Guardalo o mandalo ahora: por seguridad no se puede volver a ver. Si se pierde, se
-                regenera y el anterior deja de funcionar.
+                Mandalo ahora: al cerrar no se puede volver a ver. Si se pierde, se crea otro y este
+                deja de funcionar.
               </Alert>
             </Stack>
           )}
         </DialogContent>
-        <DialogActions sx={{ flexWrap: 'wrap', gap: 1 }}>
-          <Button startIcon={<ContentCopyIcon />} onClick={copiar}>
-            {copiado ? 'Copiado' : 'Copiar'}
-          </Button>
+        <DialogActions sx={{ flexDirection: 'column', alignItems: 'stretch', gap: 1, p: 2 }}>
           <Button
+            variant="contained"
+            size="large"
             startIcon={<WhatsAppIcon />}
-            href={`https://wa.me/?text=${encodeURIComponent(mensaje(operacion, recienCreado?.clase, recienCreado?.etiqueta, url))}`}
+            href={`https://wa.me/${telefonoWhatsApp(envio.actual?.telefono)}?text=${encodeURIComponent(mensaje(operacion, recienCreado?.clase, recienCreado?.etiqueta, url))}`}
             target="_blank"
             rel="noopener noreferrer"
           >
-            WhatsApp
+            {envio.actual?.telefono ? `Enviar al ${envio.actual.telefono}` : 'Enviar por WhatsApp'}
           </Button>
-          <Button startIcon={<PrintIcon />} onClick={() => window.print()}>
-            Imprimir QR
-          </Button>
-          <Button variant="contained" onClick={() => setRecienCreado(null)}>
-            Listo
+          <Stack direction="row" spacing={1} sx={{ justifyContent: 'center' }}>
+            <Button startIcon={<ContentCopyIcon />} onClick={copiar}>
+              {copiado ? 'Copiado' : 'Copiar'}
+            </Button>
+            <Button startIcon={<PrintIcon />} onClick={() => window.print()}>
+              Imprimir QR
+            </Button>
+          </Stack>
+          {envio.cola.length > 0 && (
+            <Button variant="outlined" disabled={guardando} onClick={() => enviar(envio.cola)}>
+              Siguiente: {envio.cola[0].nombre}
+            </Button>
+          )}
+          <Button onClick={() => setRecienCreado(null)}>
+            {envio.cola.length > 0 ? 'Seguir después' : 'Listo'}
           </Button>
         </DialogActions>
       </Dialog>

@@ -432,23 +432,33 @@ const TourGuiado = ({ pasos, abierto, onCerrar }) => {
         <Box
           sx={{ px: telefono ? 2 : 2.5, pt: telefono ? 1.25 : 2, overflowY: 'auto', minHeight: 0 }}
         >
-          <Stack direction="row" alignItems="flex-start" spacing={1}>
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{
+              alignItems: 'flex-start',
+            }}
+          >
             <Box sx={{ flexGrow: 1, minWidth: 0 }}>
               {paso.etiqueta && (
                 <Typography
                   variant="overline"
                   color="primary"
-                  lineHeight={1.4}
-                  sx={{ display: 'block' }}
+                  sx={{
+                    lineHeight: 1.4,
+                    display: 'block',
+                  }}
                 >
                   {paso.etiqueta}
                 </Typography>
               )}
               <Typography
                 id="tour-titulo"
-                fontWeight={700}
-                lineHeight={1.25}
-                sx={{ fontSize: telefono ? '1.05rem' : '1.2rem' }}
+                sx={{
+                  fontWeight: 700,
+                  lineHeight: 1.25,
+                  fontSize: telefono ? '1.05rem' : '1.2rem',
+                }}
               >
                 {titulo}
               </Typography>
@@ -464,8 +474,8 @@ const TourGuiado = ({ pasos, abierto, onCerrar }) => {
           </Stack>
           <Typography
             id="tour-texto"
-            color="text.secondary"
             sx={{
+              color: 'text.secondary',
               mt: 0.75,
               whiteSpace: 'pre-line',
               fontSize: telefono ? '0.875rem' : '0.9rem',
@@ -491,10 +501,14 @@ const TourGuiado = ({ pasos, abierto, onCerrar }) => {
         </Box>
         <Stack
           direction="row"
-          alignItems="center"
-          justifyContent="space-between"
           spacing={1}
-          sx={{ px: telefono ? 1.5 : 2, py: telefono ? 1 : 1.5, flexShrink: 0 }}
+          sx={{
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            px: telefono ? 1.5 : 2,
+            py: telefono ? 1 : 1.5,
+            flexShrink: 0,
+          }}
         >
           <Button
             disabled={indice === 0}
@@ -503,7 +517,13 @@ const TourGuiado = ({ pasos, abierto, onCerrar }) => {
           >
             Anterior
           </Button>
-          <Typography variant="caption" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+          <Typography
+            variant="caption"
+            sx={{
+              color: 'text.secondary',
+              whiteSpace: 'nowrap',
+            }}
+          >
             {indice + 1} de {pasos.length}
           </Typography>
           <Button

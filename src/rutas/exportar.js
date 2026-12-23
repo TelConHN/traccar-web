@@ -26,7 +26,7 @@ const ESTADO = {
 
 // Una fila por parada, con los nombres de columna que va a leer una persona — no los del
 // modelo de datos.
-const filas = (cumplimiento) =>
+const filas = (jornada, cumplimiento) =>
   cumplimiento.paradas.map((p) => ({
     Orden: p.orden,
     Punto: p.punto.nombre,
@@ -46,6 +46,8 @@ const filas = (cumplimiento) =>
     // Un reporte que las mezcle no sirve para reclamarle a nadie.
     Confirmó: p.confirmada ? hora(p.confirmadaEn) : 'No confirmó',
     Estado: ESTADO[p.estado] ?? p.estado,
+    Vehículo: jornada.vehiculo ?? '',
+    Conductor: jornada.conductor ?? 'Sin conductor',
   }));
 
 // Marca de orden de bytes. Se arma con fromCharCode y no como literal: prettier convierte
@@ -65,12 +67,12 @@ export const exportarExcel = (jornada, cumplimiento, theme) =>
   exportExcel(
     `Jornada del ${jornada.fecha}`,
     nombreArchivo(jornada, 'xlsx'),
-    new Map([['Paradas', filas(cumplimiento)]]),
+    new Map([['Paradas', filas(jornada, cumplimiento)]]),
     theme,
   );
 
 export const exportarCsv = (jornada, cumplimiento) => {
-  const datos = filas(cumplimiento);
+  const datos = filas(jornada, cumplimiento);
   // Se citan todas las celdas y se duplican las comillas internas: un nombre como
   // «Ferretería "El Sol", centro» partiría la fila en dos columnas sin esto.
   const celda = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;

@@ -32,11 +32,13 @@ const pedir = async (ruta, opciones = {}) => {
     } catch {
       // El cuerpo no era JSON: la respuesta no vino del servicio sino de lo que tiene delante, y
       // ese texto («HTTP 404 Not Found») no le dice nada a quien está usando la pantalla.
-      mensaje = `El servicio no está respondiendo (código ${respuesta.status}). Probá de nuevo en un momento.`;
+      mensaje = `No pudimos conectar con Rutas y Transporte. Esperá un momento y recargá la página; si sigue igual, avisale a soporte de TelConHN (error ${respuesta.status}).`;
     }
     // El código y el detalle viajan con el error: un choque de horarios (409) trae con qué chocó.
     throw Object.assign(new Error(mensaje), { estado: respuesta.status, cuerpo });
   }
+  // La guía de primeros pasos (GuiaPasos) se entera así de que algo quedó listo.
+  if (opciones.method) window.dispatchEvent(new Event('transporte:cambio'));
   return respuesta.status === 204 ? null : respuesta.json();
 };
 
@@ -90,6 +92,9 @@ const transporteApi = {
   diaDelBus: (deviceId, fecha) => pedir(`/turnos/dia${consulta({ deviceId, fecha })}`),
   crearTurno: (datos) => enviar('POST', '/turnos', datos),
   editarTurno: (id, datos) => enviar('PUT', `/turnos/${id}`, datos),
+  cambiarConductor: (turnoId, conductorUserId) =>
+    enviar('PUT', `/turnos/${turnoId}/conductor`, { conductorUserId }),
+  expedienteConductor: (id) => pedir(`/conductores/${id}/expediente`),
   borrarTurno: (id) => pedir(`/turnos/${id}`, { method: 'DELETE' }),
   viajesDelDia: (fecha) => pedir(`/viajes${consulta({ fecha })}`),
   viaje: (id) => pedir(`/viajes/${id}`),
@@ -111,6 +116,7 @@ const transporteApi = {
   editarGrupo: (id, datos) => enviar('PUT', `/grupos/${id}`, datos),
   borrarGrupo: (id) => pedir(`/grupos/${id}`, { method: 'DELETE' }),
   pasajeros: () => pedir('/pasajeros'),
+  expedientePasajero: (id) => pedir(`/pasajeros/${id}/expediente`),
   opcionesPasajero: () => pedir('/pasajeros/opciones'),
   crearPasajero: (datos) => enviar('POST', '/pasajeros', datos),
   editarPasajero: (id, datos) => enviar('PUT', `/pasajeros/${id}`, datos),
@@ -120,6 +126,11 @@ const transporteApi = {
   crearEnlace: (datos) => enviar('POST', '/enlaces', datos),
   regenerarEnlace: (id) => enviar('POST', `/enlaces/${id}/regenerar`),
   revocarEnlace: (id) => enviar('POST', `/enlaces/${id}/revocar`),
+  // «Hoy no va» y «Bus vacío».
+  cambiarAusencia: (pasajeroId, datos) =>
+    enviar('POST', `/pasajeros/${pasajeroId}/ausencia`, datos),
+  revisarBus: (viajeId) => enviar('POST', `/viajes/${viajeId}/revision`),
+  configurarOpciones: (datos) => enviar('PUT', '/configuracion/opciones', datos),
   configurarAbordaje: (activo) => enviar('PUT', '/configuracion/abordaje', { activo }),
   abordaje: (viajeId) => pedir(`/viajes/${viajeId}/abordaje`),
   marcarAbordaje: (viajeId, pasajeroId, estado) =>
@@ -133,6 +144,24 @@ export const seguirPublico = async (codigo) => {
   if (!r.ok)
     throw Object.assign(new Error(cuerpo.error ?? 'No se pudo cargar.'), { estado: r.status });
   return cuerpo;
+};
+
+/// La familia avisa que alguien no va (o lo deshace), desde su enlace. Devuelve los días al día.
+export const avisarPublico = async (codigo, datos) => {
+  let r;
+  try {
+    r = await fetch(`/api/rutas/seguir/${encodeURIComponent(codigo)}/ausencia`, {
+      method: 'POST',
+      credentials: 'omit',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(datos),
+    });
+  } catch {
+    throw new Error('No hay conexión: el aviso no salió. Revisá tu internet y probá de nuevo.');
+  }
+  const cuerpo = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(cuerpo.error ?? 'El aviso no salió. Probá de nuevo en un momento.');
+  return cuerpo.dias;
 };
 
 export default transporteApi;

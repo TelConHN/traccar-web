@@ -1,86 +1,69 @@
-// Menú de Transporte, en la columna izquierda.
+// Las puertas de Transporte (ver `puertasDe` en secciones.js) y las pestañas de lo que comparte
+// puerta. El menú lo dibuja LayoutServicio, igual que el de Rutas.
 //
-// Mismo lugar y misma forma que el menú de Rutas y el de ajustes de Traccar —el cliente ya busca
-// ahí las secciones—, pero con sus propios íconos: Transporte es otro servicio y no tiene por qué
-// parecerse a Rutas más de lo que se parece cualquier pantalla de la aplicación.
-//
-// Grupos separados por una línea, en el orden en que se usa:
-//   1. Hoy — lo que se mira todo el día.
-//   2. Lo que se arma una vez: recorridos, horarios, pasajeros, conductores.
-//   3. Lo que se comparte y se revisa: seguimiento, alertas, reportes, equipos.
-//   4. Configuración.
-//
-// Mientras la cuenta no eligió su tipo de operación, el menú solo tiene «Hoy»: la única decisión
-// pendiente está ahí, y un menú lleno de secciones invita a saltársela.
-import { Fragment } from 'react';
-import { Divider, List } from '@mui/material';
-import TodayIcon from '@mui/icons-material/Today';
+// Mientras la cuenta no eligió su tipo de operación solo existe «Ahora»: la única decisión pendiente
+// está ahí, y un menú lleno de secciones invita a saltársela.
+import { Tab, Tabs } from '@mui/material';
 import TimelineIcon from '@mui/icons-material/Timeline';
-import ScheduleIcon from '@mui/icons-material/Schedule';
+import DirectionsBusIcon from '@mui/icons-material/DirectionsBus';
 import GroupsIcon from '@mui/icons-material/Groups';
 import SchoolIcon from '@mui/icons-material/School';
-import BadgeIcon from '@mui/icons-material/Badge';
 import ShareLocationIcon from '@mui/icons-material/ShareLocation';
-import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
-import AssessmentIcon from '@mui/icons-material/Assessment';
-import SensorsIcon from '@mui/icons-material/Sensors';
-import TuneIcon from '@mui/icons-material/Tune';
-import { useLocation } from 'react-router-dom';
-import MenuItem from '../common/components/MenuItem';
-import { seccionesVisibles, seccionDe } from './secciones';
+import NotificationsIcon from '@mui/icons-material/Notifications';
+import { Link, useLocation } from 'react-router-dom';
+import { puertasDe, seccionDe } from './secciones';
+
+const iconoPasajeros = (operacion) => {
+  if (operacion === 'escolar') return <SchoolIcon />;
+  return operacion === 'linea' ? <ShareLocationIcon /> : <GroupsIcon />;
+};
 
 const iconoDe = (clave, operacion) =>
   ({
-    hoy: <TodayIcon />,
+    hoy: <DirectionsBusIcon />,
+    pasajeros: iconoPasajeros(operacion),
     recorridos: <TimelineIcon />,
-    horarios: <ScheduleIcon />,
-    pasajeros: operacion === 'escolar' ? <SchoolIcon /> : <GroupsIcon />,
-    conductores: <BadgeIcon />,
-    compartir: <ShareLocationIcon />,
-    alertas: <NotificationsActiveIcon />,
-    reportes: <AssessmentIcon />,
-    equipos: <SensorsIcon />,
-    configuracion: <TuneIcon />,
+    reportes: <NotificationsIcon />,
   })[clave];
 
-const gruposDe = (operacion) =>
-  operacion ? seccionesVisibles(operacion) : seccionesVisibles(null).slice(0, 1);
-
-/// Las mismas secciones para la fila del teléfono.
-export const useSeccionesTransporte = (operacion) => {
+/// Las puertas del menú y, aparte, los ajustes, que van en el engranaje.
+export const useSeccionesTransporte = (operacion, configura) => {
   const { pathname } = useLocation();
   const abierta = seccionDe(pathname).clave;
-  return gruposDe(operacion)
-    .flat()
-    .map((s) => ({
-      titulo: s.titulo,
-      ruta: s.ruta,
-      icono: iconoDe(s.clave, operacion),
-      elegida: abierta === s.clave,
-    }));
+  const todas = operacion ? puertasDe(operacion, configura) : puertasDe(null, false).slice(0, 1);
+  const elegida = (p) => p.secciones.some((s) => s.clave === abierta);
+  const ajustes = todas.find((p) => p.clave === 'configuracion');
+  return {
+    puertas: todas
+      .filter((p) => p !== ajustes)
+      .map((p) => ({
+        titulo: p.titulo,
+        ruta: p.ruta,
+        icono: iconoDe(p.clave, operacion),
+        elegida: elegida(p),
+      })),
+    ajustes: ajustes ? { ruta: ajustes.ruta, elegida: elegida(ajustes) } : null,
+  };
 };
 
-const TransporteMenu = ({ operacion }) => {
+/// Lo que comparte puerta, en pestañas arriba del contenido. Con una sola sección no hay pestañas.
+export const PestanasDePuerta = ({ operacion, configura }) => {
   const { pathname } = useLocation();
   const abierta = seccionDe(pathname).clave;
-  const grupos = gruposDe(operacion);
-
-  return grupos.map((grupo, i) => (
-    <Fragment key={grupo[0].clave}>
-      {i > 0 && <Divider />}
-      <List>
-        {grupo.map((s) => (
-          <MenuItem
-            key={s.clave}
-            title={s.titulo}
-            link={s.ruta}
-            icon={iconoDe(s.clave, operacion)}
-            selected={abierta === s.clave}
-          />
-        ))}
-      </List>
-    </Fragment>
-  ));
+  const puerta = puertasDe(operacion, configura).find((p) =>
+    p.secciones.some((s) => s.clave === abierta),
+  );
+  if (!puerta || puerta.secciones.length < 2) return null;
+  return (
+    <Tabs
+      value={abierta}
+      variant="scrollable"
+      scrollButtons={false}
+      sx={{ flexShrink: 0, px: { xs: 1, md: 2 }, borderBottom: 1, borderColor: 'divider' }}
+    >
+      {puerta.secciones.map((s) => (
+        <Tab key={s.clave} value={s.clave} label={s.titulo} component={Link} to={s.ruta} />
+      ))}
+    </Tabs>
+  );
 };
-
-export default TransporteMenu;

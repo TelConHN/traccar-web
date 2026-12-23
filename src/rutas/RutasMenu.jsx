@@ -1,24 +1,19 @@
-// Menú del módulo de Rutas, en la columna izquierda.
+// Las puertas de Rutas y las pestañas de «Rutas». El menú lo dibuja LayoutServicio, igual que el de
+// Transporte.
 //
-// Es el mismo patrón que usan las pantallas de ajustes de Traccar —`PageLayout` con un menú
-// a la izquierda— en vez de pestañas propias. Dos razones:
-//
-//   - El cliente ya conoce ese lugar: ahí busca las secciones en el resto de la aplicación.
-//   - `PageLayout` dibuja esa columna igual, se le pase menú o no. Sin menú era medio metro
-//     de pantalla en negro; con menú, es la navegación.
+// Los nombres dicen para qué sirve cada una. «Nueva ruta» no es una puerta: es algo que se hace, y
+// está en el «+». Las direcciones no cambian, así los enlaces guardados siguen sirviendo.
 import { useState, useEffect, useCallback } from 'react';
-import { List, Badge } from '@mui/material';
+import { Tab, Tabs } from '@mui/material';
 import RouteIcon from '@mui/icons-material/Route';
-import AddLocationAltIcon from '@mui/icons-material/AddLocationAlt';
 import LocalShippingIcon from '@mui/icons-material/LocalShipping';
 import PeopleIcon from '@mui/icons-material/People';
 import NotificationsIcon from '@mui/icons-material/Notifications';
-import { useLocation } from 'react-router-dom';
-import MenuItem from '../common/components/MenuItem';
+import { Link, useLocation } from 'react-router-dom';
 import rutasApi from './api';
 
-/// Las secciones de Rutas: las mismas en el menú de la computadora y en la fila del teléfono.
-export const useSeccionesRutas = () => {
+/// `guardadas`: cuántas rutas para repetir hay. Sin ninguna, la puerta «Rutas» abre el historial.
+export const useSeccionesRutas = (guardadas) => {
   const { pathname } = useLocation();
 
   // Cuántos avisos sin leer. Se vuelve a mirar cada minuto y al cambiar de sección, así el
@@ -26,7 +21,11 @@ export const useSeccionesRutas = () => {
   const [noLeidas, setNoLeidas] = useState(0);
   const contar = useCallback(async () => {
     try {
-      const { noLeidas: n } = await rutasApi.notificaciones({ soloNoLeidas: true, limite: 1 });
+      const { noLeidas: n } = await rutasApi.notificaciones({
+        soloNoLeidas: true,
+        soloRutas: true,
+        limite: 1,
+      });
       setNoLeidas(n);
     } catch {
       // Sin el número el menú sigue sirviendo: no vale la pena mostrar un error por esto.
@@ -38,30 +37,26 @@ export const useSeccionesRutas = () => {
     return () => clearInterval(t);
   }, [contar, pathname]);
 
+  const conductores = pathname.startsWith('/rutas/usuarios');
   return [
     {
-      titulo: 'Mis rutas',
+      titulo: 'Ahora',
       ruta: '/rutas',
-      icono: <RouteIcon />,
+      icono: <LocalShippingIcon />,
       elegida: pathname === '/rutas',
     },
     {
-      titulo: 'Planificar',
-      ruta: '/rutas/planificar',
-      icono: <AddLocationAltIcon />,
-      elegida: pathname === '/rutas/planificar',
+      titulo: 'Rutas',
+      ruta: guardadas ? '/rutas/guardadas' : '/rutas/cargadas',
+      icono: <RouteIcon />,
+      // Todo lo demás es de rutas: guardadas, historial, una nueva o el detalle de una.
+      elegida: pathname !== '/rutas' && pathname !== '/rutas/avisos' && !conductores,
     },
     {
-      titulo: 'Rutas cargadas',
-      ruta: '/rutas/cargadas',
-      icono: <LocalShippingIcon />,
-      elegida: pathname.startsWith('/rutas/cargadas'),
-    },
-    {
-      titulo: 'Usuarios',
+      titulo: 'Conductores',
       ruta: '/rutas/usuarios',
       icono: <PeopleIcon />,
-      elegida: pathname.startsWith('/rutas/usuarios'),
+      elegida: conductores,
     },
     {
       titulo: 'Avisos',
@@ -73,26 +68,18 @@ export const useSeccionesRutas = () => {
   ];
 };
 
-const RutasMenu = ({ secciones }) => (
-  <List>
-    {secciones.map((s) => (
-      <MenuItem
-        key={s.ruta}
-        title={s.titulo}
-        link={s.ruta}
-        icon={
-          s.pendientes > 0 ? (
-            <Badge badgeContent={s.pendientes} color="error" max={99}>
-              {s.icono}
-            </Badge>
-          ) : (
-            s.icono
-          )
-        }
-        selected={s.elegida}
-      />
-    ))}
-  </List>
-);
-
-export default RutasMenu;
+/// Lo que comparte la puerta «Rutas»: las que se repiten y las que ya tienen fecha.
+export const PestanasRutas = () => {
+  const { pathname } = useLocation();
+  const abierta = ['/rutas/guardadas', '/rutas/cargadas'].find((r) => pathname.startsWith(r));
+  if (!abierta) return null;
+  return (
+    <Tabs
+      value={abierta}
+      sx={{ flexShrink: 0, px: { xs: 1, md: 2 }, borderBottom: 1, borderColor: 'divider' }}
+    >
+      <Tab value="/rutas/guardadas" label="Para repetir" component={Link} to="/rutas/guardadas" />
+      <Tab value="/rutas/cargadas" label="Historial" component={Link} to="/rutas/cargadas" />
+    </Tabs>
+  );
+};

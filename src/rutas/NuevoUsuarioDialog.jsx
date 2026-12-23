@@ -119,7 +119,12 @@ const NuevoUsuarioDialog = ({ open, onClose, onCreado, usuario }) => {
             <ToggleButton value="conductor">Conductor</ToggleButton>
             <ToggleButton value="encargado">Encargado</ToggleButton>
           </ToggleButtonGroup>
-          <Typography variant="body2" color="text.secondary">
+          <Typography
+            variant="body2"
+            sx={{
+              color: 'text.secondary',
+            }}
+          >
             {form.rol === 'encargado'
               ? 'Arma rutas y ve el avance de tus vehículos, igual que vos.'
               : 'Entra desde su teléfono y ve solo la ruta que le asignes, con sus paradas y sus entregas.'}
@@ -167,7 +172,13 @@ const NuevoUsuarioDialog = ({ open, onClose, onCreado, usuario }) => {
             </Stack>
           )}
           {form.rol === 'conductor' && (
-            <Typography variant="caption" color="text.secondary" sx={{ mt: -1 }}>
+            <Typography
+              variant="caption"
+              sx={{
+                color: 'text.secondary',
+                mt: -1,
+              }}
+            >
               Su horario de trabajo. Sirve para avisar cuando una ruta se le pasa de la hora. Dejalo
               vacío si no querés que el sistema lo controle.
             </Typography>

@@ -5,6 +5,7 @@
 // un segundo, dos bloques encimados, en vez de leer dos horas y compararlas en la cabeza. El
 // servidor lo rechaza igual (409) por si acaso.
 import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useConfirmar } from '../servicios/Confirmar';
 import {
   Alert,
@@ -15,8 +16,8 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Collapse,
   IconButton,
-  LinearProgress,
   List,
   ListItem,
   ListItemText,
@@ -35,7 +36,10 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import { useEffectAsync } from '../reactHelper';
 import DiaDelVehiculo from '../rutas/DiaDelVehiculo';
 import rutasApi from '../rutas/api';
+import { useGuia } from './GuiaPasos';
 import transporteApi from './api';
+import { diasTexto } from './ficha';
+import Espera from '../servicios/Espera';
 
 const DIAS = [
   [1, 'L'],
@@ -46,7 +50,6 @@ const DIAS = [
   [6, 'S'],
   [7, 'D'],
 ];
-const NOMBRE_DIA = { 1: 'lun', 2: 'mar', 3: 'mié', 4: 'jue', 5: 'vie', 6: 'sáb', 7: 'dom' };
 
 const hoy = () => new Date().toLocaleDateString('en-CA');
 
@@ -62,15 +65,8 @@ const VACIO = {
   grupoIds: [],
 };
 
-/// Los días como se leen: «lun–vie», «lun, mié, vie», «todos los días».
-const diasTexto = (dias) => {
-  const d = [...dias].sort();
-  if (d.length === 7) return 'todos los días';
-  if (d.length === 5 && d.join() === '1,2,3,4,5') return 'lun–vie';
-  return d.map((x) => NOMBRE_DIA[x]).join(', ');
-};
-
 const Turnos = ({ perfil }) => {
+  const { manda } = useGuia();
   const [confirmar, dialogoConfirmar] = useConfirmar();
   const [turnos, setTurnos] = useState(null);
   const [lineas, setLineas] = useState([]);
@@ -81,6 +77,7 @@ const Turnos = ({ perfil }) => {
   const [guardando, setGuardando] = useState(false);
   const [errorDialogo, setErrorDialogo] = useState('');
   const [dia, setDia] = useState({ turnos: [], jornadas: [] });
+  const [masOpciones, setMasOpciones] = useState(false);
   const [fechaVista, setFechaVista] = useState(() => hoy());
 
   const cargar = async () => {
@@ -128,6 +125,19 @@ const Turnos = ({ perfil }) => {
       varianteId: variantes[0]?.id ?? '',
       traccarDeviceId: perfil.vehiculos[0]?.id ?? '',
     });
+  // Quien llega desde la guía de primeros pasos viene a crear el horario: se le abre de una vez,
+  // con el recorrido y el bus ya puestos.
+  const navigate = useNavigate();
+  const { state: llegada, pathname } = useLocation();
+  useEffect(() => {
+    if (!llegada?.nuevo || !turnos) return;
+    if (perfil.configura && turnos.length === 0 && variantes.length > 0) abrirNuevo();
+    // Se gasta al usarlo: volver con «atrás» no vuelve a abrir el formulario.
+    navigate(pathname, { replace: true, state: null });
+    // Solo al llegar y cuando ya cargaron los horarios.
+    // eslint-disable-next-line @eslint-react/exhaustive-deps
+  }, [llegada, turnos]);
+
   const abrirEditar = (t) =>
     setDialogo({
       id: t.id,
@@ -171,7 +181,7 @@ const Turnos = ({ perfil }) => {
   const borrar = async (t) => {
     const ok = await confirmar({
       titulo: 'Quitar este horario',
-      detalle: 'El bus deja de tener este turno y el conductor ya no lo ve en su día.',
+      detalle: 'El bus deja de tener este horario y el conductor ya no lo ve en su día.',
       accion: 'Quitar',
     });
     if (!ok) return;
@@ -184,6 +194,9 @@ const Turnos = ({ perfil }) => {
   };
 
   const puedeEditar = perfil.configura;
+  const otrosBloques = [...dia.turnos, ...dia.jornadas]
+    .filter((b) => b.id !== dialogo?.id && b.salida && b.fin)
+    .map((b) => ({ id: b.id, nombre: b.nombre, salida: b.salida, fin: b.fin }));
   const nombreBus = (id) => perfil.vehiculos.find((v) => v.id === id)?.nombre ?? `Bus ${id}`;
   const nombreConductor = (id) => conductores.find((c) => c.id === id)?.nombre ?? null;
 
@@ -202,22 +215,35 @@ const Turnos = ({ perfil }) => {
       <Stack
         direction={{ xs: 'column', sm: 'row' }}
         spacing={1.5}
-        justifyContent="space-between"
-        alignItems={{ sm: 'center' }}
-        sx={{ mb: 2 }}
+        sx={{
+          justifyContent: 'space-between',
+          alignItems: { sm: 'center' },
+          mb: 2,
+        }}
       >
         <div>
-          <Typography variant="h5" component="h1" fontWeight={600}>
+          <Typography
+            variant="h5"
+            component="h1"
+            sx={{
+              fontWeight: 600,
+            }}
+          >
             Horarios
           </Typography>
-          <Typography variant="body2" color="text.secondary">
+          <Typography
+            variant="body2"
+            sx={{
+              color: 'text.secondary',
+            }}
+          >
             Qué bus y qué conductor hacen cada recorrido y a qué hora. Desde ese momento, si se sale
             del camino o pasa una parada de largo, te avisamos.
           </Typography>
         </div>
         {puedeEditar && (
           <Button
-            variant="contained"
+            variant={turnos?.length || manda ? 'outlined' : 'contained'}
             startIcon={<AddIcon />}
             onClick={abrirNuevo}
             disabled={variantes.length === 0}
@@ -227,7 +253,7 @@ const Turnos = ({ perfil }) => {
         )}
       </Stack>
 
-      {!turnos && !error && <LinearProgress />}
+      {!turnos && !error && <Espera />}
       {error && (
         <Alert severity="error" onClose={() => setError('')}>
           {error}
@@ -272,9 +298,11 @@ const Turnos = ({ perfil }) => {
                     direction="row"
                     spacing={0.75}
                     useFlexGap
-                    flexWrap="wrap"
                     component="span"
-                    sx={{ mt: 0.5 }}
+                    sx={{
+                      flexWrap: 'wrap',
+                      mt: 0.5,
+                    }}
                   >
                     <Chip size="small" label={t.vehiculo} />
                     {t.conductorUserId && (
@@ -355,7 +383,12 @@ const Turnos = ({ perfil }) => {
                 )}
               </Stack>
               <div>
-                <Typography variant="caption" color="text.secondary">
+                <Typography
+                  variant="caption"
+                  sx={{
+                    color: 'text.secondary',
+                  }}
+                >
                   Días
                 </Typography>
                 <ToggleButtonGroup
@@ -385,71 +418,97 @@ const Turnos = ({ perfil }) => {
                   type="time"
                   fullWidth
                   size="small"
-                  label="Termina"
+                  label="Termina (aproximado)"
                   value={dialogo.horaFin}
                   onChange={(e) => setDialogo({ ...dialogo, horaFin: e.target.value })}
                   slotProps={{ inputLabel: { shrink: true } }}
                 />
               </Stack>
-              <Stack direction="row" spacing={2}>
-                <TextField
-                  type="date"
-                  fullWidth
-                  size="small"
-                  label="Vigente desde"
-                  value={dialogo.vigenteDesde}
-                  onChange={(e) => setDialogo({ ...dialogo, vigenteDesde: e.target.value })}
-                  slotProps={{ inputLabel: { shrink: true } }}
-                />
-                <TextField
-                  type="date"
-                  fullWidth
-                  size="small"
-                  label="Hasta (opcional)"
-                  value={dialogo.vigenteHasta}
-                  onChange={(e) => setDialogo({ ...dialogo, vigenteHasta: e.target.value })}
-                  slotProps={{ inputLabel: { shrink: true } }}
-                />
-              </Stack>
-
-              {grupos.length > 0 && (
-                <TextField
-                  select
-                  size="small"
-                  label="Grupos que atiende"
-                  helperText="Para los enlaces de grupo"
-                  value={dialogo.grupoIds ?? []}
-                  onChange={(e) => setDialogo({ ...dialogo, grupoIds: e.target.value })}
-                  slotProps={{ select: { multiple: true } }}
-                >
-                  {grupos.map((g) => (
-                    <MenuItem key={g.id} value={g.id}>
-                      {g.nombre}
-                    </MenuItem>
-                  ))}
-                </TextField>
+              {conductores.length === 0 && (
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  Podés guardarlo sin conductor y agregarlo después.
+                </Typography>
               )}
-              <Paper variant="outlined" sx={{ p: 1.5 }}>
-                <Stack direction="row" justifyContent="space-between" alignItems="center">
-                  <Typography variant="caption" color="text.secondary">
-                    Lo que ya tiene el bus ese día
-                  </Typography>
-                  <TextField
-                    type="date"
-                    size="small"
-                    value={fechaVista}
-                    onChange={(e) => setFechaVista(e.target.value)}
-                    sx={{ width: 160 }}
+              {/* El día del bus, solo si ya tiene algo: vacío era medio formulario sin nada que
+                  decir. */}
+              {otrosBloques.length > 0 && (
+                <Paper variant="outlined" sx={{ p: 1.5 }}>
+                  <Stack
+                    direction="row"
+                    sx={{
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: 'text.secondary',
+                      }}
+                    >
+                      Lo que ya tiene el bus ese día
+                    </Typography>
+                    <TextField
+                      type="date"
+                      size="small"
+                      value={fechaVista}
+                      onChange={(e) => setFechaVista(e.target.value)}
+                      sx={{ width: 160 }}
+                      slotProps={{ htmlInput: { 'aria-label': 'Día que se muestra' } }}
+                    />
+                  </Stack>
+                  <DiaDelVehiculo
+                    titulo={`Día del ${nombreBus(Number(dialogo.traccarDeviceId))}`}
+                    rutas={otrosBloques}
+                    nueva={{ salida: salidaEn(fechaVista, dialogo.horaInicio), fin: finDeNuevo() }}
                   />
+                </Paper>
+              )}
+              <Button onClick={() => setMasOpciones((v) => !v)} sx={{ alignSelf: 'flex-start' }}>
+                {masOpciones ? 'Menos opciones' : 'Más opciones'}
+              </Button>
+              <Collapse in={masOpciones}>
+                <Stack spacing={2} sx={{ pt: 1 }}>
+                  <Stack direction="row" spacing={2}>
+                    <TextField
+                      type="date"
+                      fullWidth
+                      size="small"
+                      label="Vigente desde"
+                      value={dialogo.vigenteDesde}
+                      onChange={(e) => setDialogo({ ...dialogo, vigenteDesde: e.target.value })}
+                      slotProps={{ inputLabel: { shrink: true } }}
+                    />
+                    <TextField
+                      type="date"
+                      fullWidth
+                      size="small"
+                      label="Hasta (opcional)"
+                      value={dialogo.vigenteHasta}
+                      onChange={(e) => setDialogo({ ...dialogo, vigenteHasta: e.target.value })}
+                      slotProps={{ inputLabel: { shrink: true } }}
+                    />
+                  </Stack>
+
+                  {grupos.length > 0 && (
+                    <TextField
+                      select
+                      size="small"
+                      label="Grupos que atiende"
+                      helperText="Para los enlaces de grupo"
+                      value={dialogo.grupoIds ?? []}
+                      onChange={(e) => setDialogo({ ...dialogo, grupoIds: e.target.value })}
+                      slotProps={{ select: { multiple: true } }}
+                    >
+                      {grupos.map((g) => (
+                        <MenuItem key={g.id} value={g.id}>
+                          {g.nombre}
+                        </MenuItem>
+                      ))}
+                    </TextField>
+                  )}
                 </Stack>
-                <DiaDelVehiculo
-                  titulo={`Día del ${nombreBus(Number(dialogo.traccarDeviceId))}`}
-                  rutas={[...dia.turnos, ...dia.jornadas]
-                    .filter((b) => b.id !== dialogo.id && b.salida && b.fin)
-                    .map((b) => ({ id: b.id, nombre: b.nombre, salida: b.salida, fin: b.fin }))}
-                  nueva={{ salida: salidaEn(fechaVista, dialogo.horaInicio), fin: finDeNuevo() }}
-                />
-              </Paper>
+              </Collapse>
               {errorDialogo && <Alert severity="error">{errorDialogo}</Alert>}
             </Stack>
           )}

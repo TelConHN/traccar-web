@@ -160,6 +160,7 @@ const Navigation = () => {
               Cada sección tiene su dirección —es lo que el menú de la izquierda marca— y
               "rutas/:id" queda al final: los nombres fijos ganan sobre el comodín. */}
           <Route path="rutas" element={<RutasPage />} />
+          <Route path="rutas/guardadas" element={<RutasPage />} />
           <Route path="rutas/planificar" element={<RutasPage />} />
           <Route path="rutas/cargadas" element={<RutasPage />} />
           <Route path="rutas/usuarios" element={<RutasPage />} />

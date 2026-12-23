@@ -89,7 +89,7 @@ const DesvioAcciones = ({ viajeId, desvio, onHecho }) => {
                       onChange={(e) => setTodaLaLinea(e.target.checked)}
                     />
                   }
-                  label="Para toda la línea: ningún bus alerta por esta zona hasta la hora indicada"
+                  label="Para todo el recorrido: ningún bus alerta por esta zona hasta la hora indicada"
                 />
                 {todaLaLinea && (
                   <TextField

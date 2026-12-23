@@ -67,7 +67,7 @@ const Avisos = ({ onLeidas }) => {
 
   const cargar = useCallback(async () => {
     try {
-      setAvisos(await rutasApi.notificaciones({ limite: 100 }));
+      setAvisos(await rutasApi.notificaciones({ limite: 100, soloRutas: true }));
       setError('');
     } catch (e) {
       setError(e.message);
@@ -123,6 +123,14 @@ const Avisos = ({ onLeidas }) => {
 
   return (
     <Stack sx={{ p: 2, maxWidth: 1280 }} spacing={2}>
+      {/* Lo primero que se quiere saber, dicho en una frase: lo mismo que «Ahora». */}
+      <Typography variant="h5" component="h1" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
+        {cargando
+          ? 'Avisos'
+          : avisos.noLeidas
+            ? `${avisos.noLeidas} ${avisos.noLeidas === 1 ? 'aviso sin leer' : 'avisos sin leer'}`
+            : 'Estás al día'}
+      </Typography>
       <Tabs value={pestana} onChange={(_e, v) => setPestana(v)}>
         <Tab label={avisos.noLeidas ? `Avisos (${avisos.noLeidas})` : 'Avisos'} />
         <Tab label="Qué me llega por correo" />
@@ -139,13 +147,21 @@ const Avisos = ({ onLeidas }) => {
           {cargando && <LinearProgress />}
           <Stack
             direction="row"
-            justifyContent="space-between"
-            alignItems="center"
             useFlexGap
-            flexWrap="wrap"
-            columnGap={2}
+            sx={{
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              columnGap: 2,
+            }}
           >
-            <Typography variant="body2" color="text.secondary" sx={{ flex: '1 1 240px' }}>
+            <Typography
+              variant="body2"
+              sx={{
+                color: 'text.secondary',
+                flex: '1 1 240px',
+              }}
+            >
               Todo lo que pasa en tus rutas queda acá, llegue o no por correo.
             </Typography>
             {avisos.noLeidas > 0 && (
@@ -156,9 +172,14 @@ const Avisos = ({ onLeidas }) => {
           </Stack>
 
           {avisos.items.length === 0 && !cargando && (
-            <Typography variant="body2" color="text.secondary">
-              Todavía no hay avisos. Aparecen cuando se crea o se despacha una ruta, cuando un
-              vehículo llega a una parada, o cuando algo necesita tu atención.
+            <Typography
+              variant="body2"
+              sx={{
+                color: 'text.secondary',
+              }}
+            >
+              Todavía no hay avisos. Aparecen cuando se crea una ruta o se le envía al conductor,
+              cuando un vehículo llega a una parada, o cuando algo necesita tu atención.
             </Typography>
           )}
 
@@ -166,8 +187,13 @@ const Avisos = ({ onLeidas }) => {
             <Paper key={d} variant="outlined">
               <Typography
                 variant="caption"
-                fontWeight={600}
-                sx={{ px: 2, py: 1, display: 'block', textTransform: 'capitalize' }}
+                sx={{
+                  fontWeight: 600,
+                  px: 2,
+                  py: 1,
+                  display: 'block',
+                  textTransform: 'capitalize',
+                }}
               >
                 {d}
               </Typography>
@@ -185,14 +211,23 @@ const Avisos = ({ onLeidas }) => {
                   >
                     <Typography
                       variant="caption"
-                      color="text.secondary"
-                      sx={{ width: 64, flexShrink: 0, pt: 0.5 }}
+                      sx={{
+                        color: 'text.secondary',
+                        width: 64,
+                        flexShrink: 0,
+                        pt: 0.5,
+                      }}
                     >
                       {hora(n.creadaEn)}
                     </Typography>
                     <ListItemText
                       primary={
-                        <Typography variant="body2" fontWeight={n.leida ? 400 : 600}>
+                        <Typography
+                          variant="body2"
+                          sx={{
+                            fontWeight: n.leida ? 400 : 600,
+                          }}
+                        >
                           {n.titulo}
                         </Typography>
                       }
@@ -201,11 +236,11 @@ const Avisos = ({ onLeidas }) => {
                     />
                     <Stack
                       direction={{ xs: 'row', md: 'column' }}
-                      alignItems={{ xs: 'center', md: 'flex-end' }}
                       spacing={0.5}
                       useFlexGap
-                      flexWrap="wrap"
                       sx={{
+                        alignItems: { xs: 'center', md: 'flex-end' },
+                        flexWrap: 'wrap',
                         ml: { xs: '64px', md: 1 },
                         mb: { xs: 0.5, md: 0 },
                         flexShrink: 0,
@@ -236,14 +271,14 @@ const Avisos = ({ onLeidas }) => {
                           {
                             ruta: 'Ruta',
                             planificacion: 'Planificación',
-                            usuarios: 'Usuarios',
+                            usuarios: 'Conductores',
                             conductor: 'Conductor',
                           }[n.grupo]
                         }
                         color={COLOR_GRUPO[n.grupo]}
                         sx={{
                           height: { xs: 24, md: 20 },
-                          fontSize: { xs: '0.75rem', md: '0.6875rem' },
+                          fontSize: '0.75rem',
                         }}
                       />
                     </Stack>
@@ -257,7 +292,12 @@ const Avisos = ({ onLeidas }) => {
 
       {pestana === 1 && (
         <>
-          <Typography variant="body2" color="text.secondary">
+          <Typography
+            variant="body2"
+            sx={{
+              color: 'text.secondary',
+            }}
+          >
             Todo aparece siempre acá. Esto decide solo qué además te llega por correo. Lo urgente
             —una entrega que no se pudo, un desvío— conviene al momento; lo demás, en un solo correo
             al final del día.
@@ -278,9 +318,11 @@ const Avisos = ({ onLeidas }) => {
                         <Stack
                           key={t.tipo}
                           direction={{ xs: 'column', sm: 'row' }}
-                          justifyContent="space-between"
-                          alignItems={{ xs: 'stretch', sm: 'center' }}
                           spacing={1}
+                          sx={{
+                            justifyContent: 'space-between',
+                            alignItems: { xs: 'stretch', sm: 'center' },
+                          }}
                         >
                           <Typography variant="body2">{t.nombre}</Typography>
                           <TextField

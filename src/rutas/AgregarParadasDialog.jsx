@@ -115,7 +115,12 @@ const AgregarParadasDialog = ({ open, jornada, puntos, onClose, onAplicado }) =>
             </Alert>
           )}
 
-          <Typography variant="body2" color="text.secondary">
+          <Typography
+            variant="body2"
+            sx={{
+              color: 'text.secondary',
+            }}
+          >
             Se recalcula desde donde está el vehículo ahora, respetando lo que ya entregó.
           </Typography>
 
@@ -152,7 +157,12 @@ const AgregarParadasDialog = ({ open, jornada, puntos, onClose, onAplicado }) =>
               />
             ))}
             {disponibles.length === 0 && (
-              <Typography variant="caption" color="text.secondary">
+              <Typography
+                variant="caption"
+                sx={{
+                  color: 'text.secondary',
+                }}
+              >
                 No hay más puntos guardados. Se guardan solos al planificar una ruta.
               </Typography>
             )}
@@ -172,12 +182,24 @@ const AgregarParadasDialog = ({ open, jornada, puntos, onClose, onAplicado }) =>
             label="Tiene que pasar por la bodega a cargar"
           />
           {jornada?.tipo && (
-            <Typography variant="caption" color="text.secondary" sx={{ mt: -2 }}>
+            <Typography
+              variant="caption"
+              sx={{
+                color: 'text.secondary',
+                mt: -2,
+              }}
+            >
               Esta ruta se planificó como{' '}
               {jornada.tipo === 'recorrido' ? 'recorrido' : 'entrega de paquetes'}.
             </Typography>
           )}
-          <Typography variant="caption" color="text.secondary" sx={{ mt: -1 }}>
+          <Typography
+            variant="caption"
+            sx={{
+              color: 'text.secondary',
+              mt: -1,
+            }}
+          >
             {recargaEnBase
               ? 'Son paquetes: las paradas nuevas van después de pasar a recogerlos. El sistema mide si conviene volver ya o terminar primero lo que lleva.'
               : 'Sin carga de por medio: se reordena todo lo que falta desde donde está.'}
@@ -188,7 +210,12 @@ const AgregarParadasDialog = ({ open, jornada, puntos, onClose, onAplicado }) =>
           {plan && (
             <>
               <Paper variant="outlined" sx={{ p: 1.5 }}>
-                <Typography variant="overline" color="text.secondary">
+                <Typography
+                  variant="overline"
+                  sx={{
+                    color: 'text.secondary',
+                  }}
+                >
                   Cómo conviene hacerlo
                 </Typography>
                 <Stack spacing={1} sx={{ mt: 0.5 }}>
@@ -196,13 +223,17 @@ const AgregarParadasDialog = ({ open, jornada, puntos, onClose, onAplicado }) =>
                     <Stack
                       key={o.clave}
                       direction="row"
-                      justifyContent="space-between"
-                      alignItems="center"
+                      sx={{
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                      }}
                     >
                       <Typography
                         variant="body2"
-                        fontWeight={o.clave === plan.elegida ? 600 : 400}
                         color={o.clave === plan.elegida ? 'text.primary' : 'text.secondary'}
+                        sx={{
+                          fontWeight: o.clave === plan.elegida ? 600 : 400,
+                        }}
                       >
                         {o.clave === plan.elegida ? '✓ ' : ''}
                         {o.texto}
@@ -218,8 +249,11 @@ const AgregarParadasDialog = ({ open, jornada, puntos, onClose, onAplicado }) =>
                 </Stack>
                 <Typography
                   variant="caption"
-                  color="text.secondary"
-                  sx={{ mt: 1, display: 'block' }}
+                  sx={{
+                    color: 'text.secondary',
+                    mt: 1,
+                    display: 'block',
+                  }}
                 >
                   Última señal del vehículo {hora(plan.posicion.cuando)} · {plan.yaHechas} paradas
                   ya resueltas, que no se tocan · termina {hora(plan.termina)}
@@ -246,7 +280,7 @@ const AgregarParadasDialog = ({ open, jornada, puntos, onClose, onAplicado }) =>
                                 sx={{
                                   ml: 1,
                                   height: { xs: 24, md: 20 },
-                                  fontSize: { xs: '0.75rem', md: '0.6875rem' },
+                                  fontSize: '0.75rem',
                                 }}
                               />
                             )}
@@ -258,7 +292,7 @@ const AgregarParadasDialog = ({ open, jornada, puntos, onClose, onAplicado }) =>
                                 sx={{
                                   ml: 1,
                                   height: { xs: 24, md: 20 },
-                                  fontSize: { xs: '0.75rem', md: '0.6875rem' },
+                                  fontSize: '0.75rem',
                                 }}
                               />
                             )}

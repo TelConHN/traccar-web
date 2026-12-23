@@ -20,7 +20,7 @@ const lineaGeoJson = (coordenadas) => ({
   },
 });
 
-const LineaEnMapa = ({ coordenadas, crudo, paradas, color, resaltada, etiqueta }) => {
+const LineaEnMapa = ({ coordenadas, crudo, paradas, color, resaltada, etiqueta, soloRadios }) => {
   const id = useId();
   const theme = useTheme();
   const colorLinea = color ?? theme.palette.primary.main;
@@ -154,11 +154,12 @@ const LineaEnMapa = ({ coordenadas, crudo, paradas, color, resaltada, etiqueta }
     }
   }, [id, resaltada]);
 
+  // `soloRadios`: la pantalla pone sus propios marcadores (ParadasEnMapa) y acá queda el área.
   useEffect(() => {
     const lista = paradas ?? [];
     map.getSource(`${id}-paradas`)?.setData({
       type: 'FeatureCollection',
-      features: lista.map((p, i) => ({
+      features: (soloRadios ? [] : lista).map((p, i) => ({
         type: 'Feature',
         geometry: { type: 'Point', coordinates: [Number(p.longitud), Number(p.latitud)] },
         properties: {
@@ -177,7 +178,7 @@ const LineaEnMapa = ({ coordenadas, crudo, paradas, color, resaltada, etiqueta }
         }),
       ),
     });
-  }, [id, paradas]);
+  }, [id, paradas, soloRadios]);
 
   return null;
 };

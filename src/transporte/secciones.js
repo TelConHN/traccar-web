@@ -16,7 +16,7 @@ const GRUPOS = [
     {
       clave: 'hoy',
       ruta: '/transporte',
-      titulo: () => 'Hoy',
+      titulo: () => 'Ahora',
       descripcion: () => 'Dónde va cada bus ahora mismo, sobre su recorrido.',
     },
   ],
@@ -46,16 +46,16 @@ const GRUPOS = [
     {
       clave: 'conductores',
       ruta: '/transporte/conductores',
-      titulo: () => 'Conductores',
+      titulo: () => 'Buses y conductores',
       descripcion: () =>
-        'Los conductores y coordinadores de tu cuenta, con qué bus y qué horario tiene cada uno.',
+        'Quién maneja cada bus, y el expediente de cada conductor con los buses que ha manejado.',
     },
   ],
   [
     {
       clave: 'compartir',
       ruta: '/transporte/compartir',
-      titulo: () => 'Compartir seguimiento',
+      titulo: (op) => (op?.pasajeros ? 'Enlaces para seguir el bus' : 'Enlace público'),
       descripcion: (op) =>
         op?.pasajeros
           ? `Enlaces para ver el bus sin usuario ni contraseña: uno por ${op.pasajeros.singular}, o uno para una empresa o supervisor que vea todos sus buses. Cada enlace muestra solo lo suyo y solo en horario de ruta.`
@@ -114,5 +114,59 @@ export const seccionDe = (pathname) =>
 /// ¿Existe esta sección para esta operación?
 export const existeSeccion = (seccion, operacion) =>
   !seccion.existe || seccion.existe(OPERACIONES[operacion]);
+
+/// Lo que muestra el menú: cuatro puertas de una palabra, cada una con lo que se usa junto. Con una
+/// entrada por sección eran once, y quien entraba por primera vez no sabía por cuál empezar. Las
+/// direcciones de cada sección no cambian; las que comparten puerta se eligen en las pestañas de
+/// arriba. «Configuración» no es una puerta: va en el engranaje, porque se toca una vez.
+const PUERTAS = [
+  { clave: 'hoy', titulo: () => 'Ahora', secciones: ['hoy'] },
+  {
+    clave: 'pasajeros',
+    titulo: (op) => (op?.pasajeros ? (op.pasajeros.puerta ?? op.pasajeros.plural) : 'Enlace'),
+    secciones: ['pasajeros', 'compartir'],
+  },
+  {
+    clave: 'recorridos',
+    titulo: () => 'Recorridos',
+    secciones: ['recorridos', 'horarios', 'conductores'],
+  },
+  {
+    clave: 'reportes',
+    titulo: () => 'Avisos',
+    secciones: ['alertas', 'reportes'],
+  },
+  {
+    clave: 'configuracion',
+    titulo: () => 'Configuración',
+    secciones: ['configuracion', 'equipos'],
+  },
+];
+
+/// Lo que solo ve quien administra la cuenta. Un conductor no tiene estas puertas: antes las veía
+/// en el menú y adentro decían «En construcción».
+const SOLO_ADMINISTRA = new Set([
+  'conductores',
+  'pasajeros',
+  'compartir',
+  'alertas',
+  'reportes',
+  'configuracion',
+  'equipos',
+]);
+export const puedeVer = (clave, configura) => configura || !SOLO_ADMINISTRA.has(clave);
+
+export const puertasDe = (operacion, configura) => {
+  const visibles = seccionesVisibles(operacion)
+    .flat()
+    .filter((s) => puedeVer(s.clave, configura));
+  return PUERTAS.map((p) => ({
+    clave: p.clave,
+    titulo: p.titulo(OPERACIONES[operacion]),
+    secciones: p.secciones.map((c) => visibles.find((s) => s.clave === c)).filter(Boolean),
+  }))
+    .filter((p) => p.secciones.length > 0)
+    .map((p) => ({ ...p, ruta: p.secciones[0].ruta }));
+};
 
 export const rutaDe = (clave) => TODAS.find((s) => s.clave === clave)?.ruta ?? '/transporte';

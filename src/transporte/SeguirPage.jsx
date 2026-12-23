@@ -36,12 +36,14 @@ import DirectionsBusIcon from '@mui/icons-material/DirectionsBus';
 import PlaceIcon from '@mui/icons-material/Place';
 import MyLocationIcon from '@mui/icons-material/MyLocation';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
-import { seguirPublico } from './api';
+import { avisarPublico, seguirPublico } from './api';
+import AvisarAusencia from './AvisarAusencia';
+import { AMARILLO, AZUL_CAMINO, OSCURO } from '../servicios/colores';
+import { conTeclado } from '../servicios/teclado';
+import { Cara } from '../servicios/panel';
 
-const AMARILLO = '#FFC800';
 const VERDE = '#138a19';
-const OSCURO = '#18181b';
-const AZUL_LINEA = '#1a73e8';
+const AZUL_LINEA = AZUL_CAMINO;
 
 try {
   maplibregl.addProtocol('google', googleProtocol);
@@ -283,7 +285,12 @@ const segunElegido = (elegido, activo, apagado) =>
 const Minutos = ({ minutos, grande }) => {
   if (minutos == null)
     return (
-      <Typography variant={grande ? 'h4' : 'body2'} color="text.secondary">
+      <Typography
+        variant={grande ? 'h4' : 'body2'}
+        sx={{
+          color: 'text.secondary',
+        }}
+      >
         —
       </Typography>
     );
@@ -301,12 +308,42 @@ const Minutos = ({ minutos, grande }) => {
   );
 };
 
+/// «Próximo viaje: lunes 21 de diciembre, sale a las 06:10. Sube en Colonia Palmira.»
+const proximoTexto = (p) => {
+  if (!p) return '';
+  const dia =
+    p.dias === 1
+      ? 'mañana'
+      : new Date(`${p.fecha}T12:00:00-06:00`).toLocaleDateString('es-HN', {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+        });
+  return `Próximo viaje: ${dia}, sale a las ${p.salida}. Su parada es ${p.parada}.`;
+};
+
+/// La hora de ahora en Honduras, «HH:MM»: se compara con la del horario.
+const horaHonduras = () =>
+  new Date().toLocaleTimeString('en-GB', {
+    timeZone: 'America/Tegucigalpa',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+
 const EstadoViaje = ({ viaje, tipo, onVer }) => {
   let grande;
   let detalle;
   let color = OSCURO;
-  if (!viaje.enRuta) {
+  if (viaje.noVa) {
+    grande = viaje.yo ? 'Hoy no vas' : 'Hoy no va';
+    detalle = 'Ya está avisado: el conductor lo ve en su lista.';
+    color = 'text.secondary';
+  } else if (!viaje.enRuta) {
+    const [sale, termina] = viaje.horario.split('–');
+    const ahora = horaHonduras();
     grande = 'Fuera de horario';
+    if (ahora < sale) grande = `Sale a las ${sale}`;
+    else if (termina > sale && ahora > termina) grande = 'Ya terminó por hoy';
     detalle = `${tipo.vehiculo.charAt(0).toUpperCase()}${tipo.vehiculo.slice(1)} aparece acá desde 15 min antes de salir. Horario: ${viaje.horario}.`;
     color = 'text.secondary';
   } else if (viaje.porSalir) {
@@ -333,7 +370,13 @@ const EstadoViaje = ({ viaje, tipo, onVer }) => {
   }
   return (
     <Paper variant="outlined" sx={{ p: 2, borderRadius: 3 }}>
-      <Typography variant="overline" color="text.secondary" lineHeight={1.2}>
+      <Typography
+        variant="overline"
+        sx={{
+          color: 'text.secondary',
+          lineHeight: 1.2,
+        }}
+      >
         {viaje.recorrido}
       </Typography>
       <Typography
@@ -341,14 +384,22 @@ const EstadoViaje = ({ viaje, tipo, onVer }) => {
       >
         {grande}
       </Typography>
-      <Typography color="text.secondary">{detalle}</Typography>
+      <Typography
+        sx={{
+          color: 'text.secondary',
+        }}
+      >
+        {detalle}
+      </Typography>
       <Stack
         direction="row"
         spacing={1}
-        alignItems="center"
-        sx={{ mt: 1.5 }}
-        flexWrap="wrap"
         useFlexGap
+        sx={{
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          mt: 1.5,
+        }}
       >
         <Chip
           size="small"
@@ -358,7 +409,12 @@ const EstadoViaje = ({ viaje, tipo, onVer }) => {
         />
         <Chip size="small" icon={<AccessTimeIcon />} label={viaje.horario} variant="outlined" />
         {viaje.posicion && (
-          <Button size="small" startIcon={<MyLocationIcon />} onClick={() => onVer(viaje.posicion)}>
+          <Button
+            size="small"
+            startIcon={<MyLocationIcon />}
+            onClick={() => onVer(viaje.posicion)}
+            sx={{ minHeight: 44 }}
+          >
             Ver el bus
           </Button>
         )}
@@ -367,29 +423,45 @@ const EstadoViaje = ({ viaje, tipo, onVer }) => {
   );
 };
 
-const PanelPersonal = ({ datos, tipo, onVer }) => (
+const PanelPersonal = ({ datos, tipo, onVer, onAusencia }) => (
   <Stack spacing={2}>
     {datos.pasajeros.map((p) => (
-      <Box key={p.nombre}>
-        {datos.pasajeros.length > 1 && (
-          <Typography fontWeight={700} sx={{ mb: 1 }}>
-            {p.nombre}
-          </Typography>
-        )}
+      <Box key={p.id}>
+        {/* Con su cara, la misma que ve la escuela: con hermanos se encuentra el suyo de un vistazo. */}
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1 }}>
+          <Cara persona={p} lado={32} />
+          <Typography sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{p.nombre}</Typography>
+        </Stack>
         {p.viajes.length === 0 ? (
-          <Alert severity="info">Hoy no tiene viajes programados.</Alert>
+          <Alert severity="info">
+            {p.conParada === false ? (
+              'Todavía no tiene parada asignada. Avisale a quien te mandó este enlace.'
+            ) : (
+              <>
+                <strong>Hoy no hay viaje.</strong> {proximoTexto(p.proximo)}
+              </>
+            )}
+          </Alert>
         ) : (
           <Stack spacing={1.5}>
             {p.viajes.map((v) => (
               <EstadoViaje
                 key={`${v.recorrido}-${v.horario}`}
-                viaje={v}
+                viaje={{ ...v, yo: datos.operacion !== 'escolar' }}
                 tipo={tipo}
                 onVer={onVer}
               />
             ))}
           </Stack>
         )}
+        <Box sx={{ mt: 1.5 }}>
+          <AvisarAusencia
+            dias={p.dias ?? []}
+            nombre={p.nombre}
+            yo={datos.operacion !== 'escolar'}
+            onCambiar={(cambio) => onAusencia(p.id, cambio)}
+          />
+        </Box>
       </Box>
     ))}
   </Stack>
@@ -419,10 +491,10 @@ const PanelGrupo = ({ datos, onVer, elegido, onElegir }) => (
         <Paper
           key={`${b.recorrido}-${b.horario}`}
           variant="outlined"
-          onClick={() => {
+          {...conTeclado(() => {
             onElegir(clave);
             if (b.posicion) onVer(b.posicion, false);
-          }}
+          })}
           sx={{
             p: 1.5,
             borderRadius: 3,
@@ -433,9 +505,20 @@ const PanelGrupo = ({ datos, onVer, elegido, onElegir }) => (
             opacity: elegido && elegido !== clave ? 0.55 : 1,
           }}
         >
-          <Stack direction="row" alignItems="center" spacing={1}>
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{
+              alignItems: 'center',
+            }}
+          >
             <DirectionsBusIcon sx={{ color: OSCURO }} />
-            <Typography fontWeight={700} sx={{ flexGrow: 1 }}>
+            <Typography
+              sx={{
+                fontWeight: 700,
+                flexGrow: 1,
+              }}
+            >
               {b.recorrido}
             </Typography>
             <Chip
@@ -448,12 +531,26 @@ const PanelGrupo = ({ datos, onVer, elegido, onElegir }) => (
               }}
             />
           </Stack>
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+          <Typography
+            variant="body2"
+            sx={{
+              color: 'text.secondary',
+              mt: 0.5,
+            }}
+          >
             Horario {b.horario}
             {b.proxima && ` · próxima parada: ${b.proxima}`}
           </Typography>
           {siguientes.map((p) => (
-            <Stack key={p.nombre} direction="row" alignItems="center" spacing={1} sx={{ mt: 0.75 }}>
+            <Stack
+              key={p.nombre}
+              direction="row"
+              spacing={1}
+              sx={{
+                alignItems: 'center',
+                mt: 0.75,
+              }}
+            >
               <PlaceIcon fontSize="small" color="action" />
               <Typography variant="body2" sx={{ flexGrow: 1 }}>
                 {p.nombre}
@@ -483,7 +580,14 @@ const PanelGrupo = ({ datos, onVer, elegido, onElegir }) => (
 
 const PanelRecorrido = ({ datos, onVer, elegido, onElegir }) => (
   <Stack spacing={2}>
-    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+    <Stack
+      direction="row"
+      spacing={1}
+      useFlexGap
+      sx={{
+        flexWrap: 'wrap',
+      }}
+    >
       <Chip
         icon={
           <DirectionsBusIcon sx={{ color: `${datos.buses.length ? '#fff' : OSCURO} !important` }} />
@@ -509,7 +613,12 @@ const PanelRecorrido = ({ datos, onVer, elegido, onElegir }) => (
 
     {/* De dónde sale y dónde termina, en una línea: es lo que decide si alguien puede esperar el
         bus de vuelta en el mismo lugar. */}
-    <Typography variant="body2" color="text.secondary">
+    <Typography
+      variant="body2"
+      sx={{
+        color: 'text.secondary',
+      }}
+    >
       {datos.circular ? (
         <>
           Sale de <strong>{datos.paradas[0]?.nombre}</strong> y vuelve al mismo punto.
@@ -544,7 +653,13 @@ const PanelRecorrido = ({ datos, onVer, elegido, onElegir }) => (
             opacity: elegido && elegido !== `b${b.numero}` ? 0.55 : 1,
           }}
         >
-          <Stack direction="row" spacing={1} alignItems="center">
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{
+              alignItems: 'center',
+            }}
+          >
             <Box
               sx={{
                 width: 30,
@@ -560,7 +675,12 @@ const PanelRecorrido = ({ datos, onVer, elegido, onElegir }) => (
               <DirectionsBusIcon sx={{ fontSize: 18, color: OSCURO }} />
             </Box>
             <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-              <Typography fontWeight={700} lineHeight={1.2}>
+              <Typography
+                sx={{
+                  fontWeight: 700,
+                  lineHeight: 1.2,
+                }}
+              >
                 {datos.buses.length > 1 ? `Bus ${b.numero}` : 'El bus'}
                 {b.sinSenal
                   ? ' · sin señal'
@@ -570,7 +690,13 @@ const PanelRecorrido = ({ datos, onVer, elegido, onElegir }) => (
                       ? ' · detenido'
                       : ''}
               </Typography>
-              <Typography variant="body2" color="text.secondary" noWrap>
+              <Typography
+                variant="body2"
+                noWrap
+                sx={{
+                  color: 'text.secondary',
+                }}
+              >
                 {b.proxima ? `Va hacia ${b.proxima}` : `Horario ${b.horario}`}
               </Typography>
             </Box>
@@ -581,7 +707,13 @@ const PanelRecorrido = ({ datos, onVer, elegido, onElegir }) => (
     ))}
 
     <Box>
-      <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 1 }}>
+      <Typography
+        variant="subtitle2"
+        sx={{
+          fontWeight: 700,
+          mb: 1,
+        }}
+      >
         Paradas y próximo bus
       </Typography>
       <Box sx={{ position: 'relative' }}>
@@ -605,9 +737,13 @@ const PanelRecorrido = ({ datos, onVer, elegido, onElegir }) => (
           >
             <Stack
               direction="row"
-              alignItems="center"
               spacing={1.5}
-              sx={{ py: 0.9, width: '100%', position: 'relative' }}
+              sx={{
+                alignItems: 'center',
+                py: 0.9,
+                width: '100%',
+                position: 'relative',
+              }}
             >
               <Box
                 sx={{
@@ -629,7 +765,12 @@ const PanelRecorrido = ({ datos, onVer, elegido, onElegir }) => (
               >
                 {p.orden}
               </Box>
-              <Typography sx={{ flexGrow: 1 }} fontWeight={i === 0 ? 700 : 400}>
+              <Typography
+                sx={{
+                  fontWeight: i === 0 ? 700 : 400,
+                  flexGrow: 1,
+                }}
+              >
                 {p.nombre}
               </Typography>
               <Minutos minutos={p.minutos} />
@@ -728,6 +869,22 @@ const SeguirContenido = () => {
       clearTimeout(temporizador);
     };
   }, [codigo]);
+
+  // Se ve al instante, sin esperar la próxima vuelta: quien avisa tiene que quedar tranquilo.
+  const cambiarAusencia = async (pasajeroId, cambio) => {
+    const dias = await avisarPublico(codigo, { pasajeroId, ...cambio });
+    const hoy = dias.find((d) => d.dias === 0)?.viajes ?? [];
+    const alDia = (v) => ({
+      ...v,
+      noVa: hoy.some((x) => x.noVa && x.recorrido === v.recorrido && v.horario.startsWith(x.hora)),
+    });
+    setDatos((d) => ({
+      ...d,
+      pasajeros: d.pasajeros.map((p) =>
+        p.id === pasajeroId ? { ...p, dias, viajes: p.viajes.map(alDia) } : p,
+      ),
+    }));
+  };
 
   // «Actualizado hace N s».
   useEffect(() => {
@@ -945,11 +1102,23 @@ const SeguirContenido = () => {
 
   const encabezado = (
     <Box sx={{ bgcolor: OSCURO, color: '#fff', px: 2, py: 1.5 }}>
-      <Stack direction="row" alignItems="center" spacing={1.5}>
+      <Stack
+        direction="row"
+        spacing={1.5}
+        sx={{
+          alignItems: 'center',
+        }}
+      >
         <Box component="img" src="/logo.svg" alt="TelConHN" sx={{ height: 32, width: 'auto' }} />
         <Box sx={{ flexGrow: 1 }} />
         {datos && (
-          <Stack direction="row" alignItems="center" spacing={0.75}>
+          <Stack
+            direction="row"
+            spacing={0.75}
+            sx={{
+              alignItems: 'center',
+            }}
+          >
             <Box
               sx={{
                 width: 8,
@@ -976,7 +1145,14 @@ const SeguirContenido = () => {
             label={tipo.nombre}
             sx={{ bgcolor: AMARILLO, color: OSCURO, fontWeight: 700, height: 22 }}
           />
-          <Typography variant="h6" fontWeight={800} lineHeight={1.2} sx={{ mt: 0.75 }}>
+          <Typography
+            variant="h6"
+            sx={{
+              fontWeight: 800,
+              lineHeight: 1.2,
+              mt: 0.75,
+            }}
+          >
             {datos.titulo}
           </Typography>
           {datos.variante && (
@@ -999,7 +1175,9 @@ const SeguirContenido = () => {
             ' Pedile un enlace nuevo a quien administra el transporte.'}
         </Alert>
       )}
-      {datos?.clase === 'personal' && <PanelPersonal datos={datos} tipo={tipo} onVer={ver} />}
+      {datos?.clase === 'personal' && (
+        <PanelPersonal datos={datos} tipo={tipo} onVer={ver} onAusencia={cambiarAusencia} />
+      )}
       {datos?.clase === 'grupo' && (
         <PanelGrupo
           datos={datos}
@@ -1019,10 +1197,12 @@ const SeguirContenido = () => {
       {datos && (
         <Typography
           variant="caption"
-          color="text.secondary"
-          display="block"
-          textAlign="center"
-          sx={{ mt: 3 }}
+          sx={{
+            color: 'text.secondary',
+            display: 'block',
+            textAlign: 'center',
+            mt: 3,
+          }}
         >
           Hora de Honduras · actualizado a las {hora(datos.actualizado)} · este enlace vence el{' '}
           {fechaCorta(datos.venceEn)}
@@ -1047,10 +1227,10 @@ const SeguirContenido = () => {
         zIndex: 2,
       }}
     >
-      <ToggleButton value="mapa" sx={{ px: 1.5, fontWeight: 600 }}>
+      <ToggleButton value="mapa" sx={{ px: 1.5, minHeight: 44, fontWeight: 600 }}>
         Mapa
       </ToggleButton>
-      <ToggleButton value="satelite" sx={{ px: 1.5, fontWeight: 600 }}>
+      <ToggleButton value="satelite" sx={{ px: 1.5, minHeight: 44, fontWeight: 600 }}>
         Satélite
       </ToggleButton>
     </ToggleButtonGroup>

@@ -8,9 +8,8 @@ import { useNavigate } from 'react-router-dom';
 import { makeStyles } from 'tss-react/mui';
 import {
   Alert,
+  Box,
   Button,
-  Chip,
-  LinearProgress,
   List,
   ListItemButton,
   ListItemText,
@@ -23,12 +22,15 @@ import {
 } from '@mui/material';
 import MapView from '../map/core/MapView';
 import MapCamera from '../map/MapCamera';
+import { MARGEN_MAPA } from '../rutas/visual';
 import MapScale from '../map/MapScale';
 import MapMarkers from '../map/MapMarkers';
 import { useEffectAsync } from '../reactHelper';
 import LineaEnMapa from './LineaEnMapa';
 import DesvioAcciones from './DesvioAcciones';
 import transporteApi from './api';
+import { ROJO_MAPA } from '../servicios/colores';
+import Espera from '../servicios/Espera';
 
 const useStyles = makeStyles()((theme) => ({
   contenedor: {
@@ -93,6 +95,36 @@ const colorDe = (a) => {
   return { parada_saltada: 'warning', exceso: 'error', detencion: 'info' }[a.tipo] ?? 'default';
 };
 
+/// Lo que pasó, en una frase con el bus adelante: se lee sin saber qué es una «infracción».
+const fraseDe = (a) => {
+  const v = a.vehiculo;
+  switch (a.tipo) {
+    case 'desvio':
+      return {
+        abierto: `${v} se salió del recorrido`,
+        autorizado: `${v} se desvió con permiso`,
+        descartado: `${v}: desvío descartado`,
+      }[a.estado];
+    case 'parada_saltada':
+      return `${v} no paró en ${a.parada}`;
+    case 'exceso':
+      return `${v} iba a ${a.maxKmh} km/h`;
+    case 'detencion':
+      return `${v} se quedó parado fuera de parada`;
+    default:
+      return `${v}: ${etiquetaDe(a).toLowerCase()}`;
+  }
+};
+
+/// El círculo de color de cada aviso: el mismo tono que su etiqueta.
+const PUNTO = {
+  error: 'error.main',
+  warning: 'warning.main',
+  success: 'success.main',
+  info: 'info.main',
+  default: 'text.disabled',
+};
+
 const detalleDe = (a) => {
   switch (a.tipo) {
     case 'desvio':
@@ -105,7 +137,7 @@ const detalleDe = (a) => {
       return `${Math.round(a.segundos / 60)} min detenido a ${a.metrosAParada} m de una parada${a.promedioLinea != null ? ` (los demás ~${a.promedioLinea} s)` : ' (ningún otro bus para ahí)'}`;
     default:
       return a.estado === 'sin_datos'
-        ? 'El bus no reportó durante el turno'
+        ? 'El bus no reportó durante su horario'
         : 'El equipo reporta con poca frecuencia: no se evaluó';
   }
 };
@@ -148,7 +180,7 @@ const Alertas = ({ puedeEditar }) => {
     <>
       <MapView>
         {elegida?.trazo && (
-          <LineaEnMapa coordenadas={elegida.trazo} paradas={[]} color="#d32f2f" resaltada />
+          <LineaEnMapa coordenadas={elegida.trazo} paradas={[]} color={ROJO_MAPA} resaltada />
         )}
         {elegida?.latitud != null && (
           <MapMarkers markers={[{ latitude: elegida.latitud, longitude: elegida.longitud }]} />
@@ -157,6 +189,7 @@ const Alertas = ({ puedeEditar }) => {
       <MapScale />
       {encuadre.length > 0 && (
         <MapCamera
+          padding={MARGEN_MAPA}
           {...(encuadre.length > 1
             ? { coordinates: encuadre }
             : { latitude: encuadre[0][1], longitude: encuadre[0][0] })}
@@ -168,8 +201,12 @@ const Alertas = ({ puedeEditar }) => {
   return (
     <div className={classes.contenedor}>
       <div className={classes.panel}>
-        <Typography variant="h5" component="h1" fontWeight={600}>
-          Alertas
+        <Typography variant="h5" component="h1" sx={{ fontWeight: 700, lineHeight: 1.2 }}>
+          {!datos
+            ? 'Avisos'
+            : datos.infracciones.length + (datos.revisar?.length ?? 0) === 0
+              ? 'Todo en orden estos días'
+              : `${datos.infracciones.length + (datos.revisar?.length ?? 0)} cosas para mirar`}
         </Typography>
         <Stack
           direction="row"
@@ -199,13 +236,15 @@ const Alertas = ({ puedeEditar }) => {
             setPestana(v);
             setActiva(null);
           }}
-          sx={{ mb: 1 }}
+          variant="fullWidth"
+          // Las tres a la vista también en 320 px: una pestaña detrás de una flecha no se encuentra.
+          sx={{ mb: 1, '& .MuiTab-root': { minWidth: 0, px: 0.5, lineHeight: 1.25 } }}
         >
-          <Tab label={`Infracciones · ${datos?.infracciones.length ?? 0}`} />
+          <Tab label={`Problemas · ${datos?.infracciones.length ?? 0}`} />
           <Tab label={`Para revisar · ${datos?.revisar?.length ?? 0}`} />
-          <Tab label={`Informativas · ${datos?.informativas.length ?? 0}`} />
+          <Tab label={`Para saber · ${datos?.informativas.length ?? 0}`} />
         </Tabs>
-        {!datos && !error && <LinearProgress />}
+        {!datos && !error && <Espera />}
         {error && <Alert severity="error">{error}</Alert>}
         {datos && lista.length === 0 && <Alert severity="success">Nada en estos días.</Alert>}
         <List disablePadding>
@@ -217,23 +256,32 @@ const Alertas = ({ puedeEditar }) => {
               divider
               sx={{ alignItems: 'flex-start', flexDirection: 'column' }}
             >
-              <Stack
-                direction="row"
-                spacing={1}
-                alignItems="center"
-                useFlexGap
-                flexWrap="wrap"
-                sx={{ width: '100%' }}
-              >
-                <Chip size="small" color={colorDe(a)} label={etiquetaDe(a)} />
-                <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto' }}>
-                  {cuando(a.cuando)}
-                </Typography>
+              <Stack direction="row" spacing={1.5} sx={{ width: '100%', alignItems: 'flex-start' }}>
+                <Box
+                  aria-hidden="true"
+                  sx={{
+                    width: 14,
+                    height: 14,
+                    mt: 0.75,
+                    flexShrink: 0,
+                    borderRadius: '50%',
+                    bgcolor: PUNTO[colorDe(a)],
+                  }}
+                />
+                <ListItemText
+                  sx={{ my: 0 }}
+                  primary={fraseDe(a)}
+                  secondary={
+                    <>
+                      <Box component="span" sx={{ display: 'block' }}>
+                        {detalleDe(a)}
+                      </Box>
+                      {a.linea} · {a.variante} · {cuando(a.cuando)}
+                    </>
+                  }
+                  slotProps={{ primary: { sx: { fontWeight: 700 } } }}
+                />
               </Stack>
-              <ListItemText
-                primary={`${a.vehiculo} · ${a.linea} · ${a.variante}`}
-                secondary={detalleDe(a)}
-              />
               {telefono && activa === a.id && (
                 <div className={classes.mapaEnAlerta} onClick={(e) => e.stopPropagation()}>
                   {mapa}

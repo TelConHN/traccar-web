@@ -61,16 +61,23 @@ const SelectorCliente = ({ servicio, cliente }) => {
     >
       <Stack
         direction="row"
-        alignItems="center"
         spacing={1.5}
-        rowGap={{ xs: 0.5, md: 1.5 }}
         useFlexGap
-        flexWrap="wrap"
+        sx={{
+          alignItems: 'center',
+          rowGap: { xs: 0.5, md: 1.5 },
+          flexWrap: 'wrap',
+        }}
       >
         {!telefono && (
           <>
             <AdminPanelSettingsIcon color="primary" fontSize="small" />
-            <Typography variant="body2" color="text.secondary">
+            <Typography
+              variant="body2"
+              sx={{
+                color: 'text.secondary',
+              }}
+            >
               Administrador · trabajando para
             </Typography>
           </>
@@ -91,11 +98,21 @@ const SelectorCliente = ({ servicio, cliente }) => {
             return (
               <Box component="li" key={key} {...resto}>
                 <div>
-                  <Typography variant="body2" fontWeight={o.id ? 400 : 600}>
+                  <Typography
+                    variant="body2"
+                    sx={{
+                      fontWeight: o.id ? 400 : 600,
+                    }}
+                  >
                     {o.nombre}
                   </Typography>
                   {o.id && (
-                    <Typography variant="caption" color="text.secondary">
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: 'text.secondary',
+                      }}
+                    >
                       {o.correo} · {cuantos(o)} {cuantos(o) === 1 ? 'vehículo' : 'vehículos'}
                     </Typography>
                   )}
@@ -125,7 +142,12 @@ const SelectorCliente = ({ servicio, cliente }) => {
           />
         )}
         {!cliente && (
-          <Typography variant="caption" color="text.secondary">
+          <Typography
+            variant="caption"
+            sx={{
+              color: 'text.secondary',
+            }}
+          >
             Viendo todos: para crear algo, elegí un cliente.
           </Typography>
         )}

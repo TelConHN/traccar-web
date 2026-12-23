@@ -39,6 +39,9 @@ const App = () => {
   const features = useFeatures();
 
   const desktop = useMediaQuery(theme.breakpoints.up('md'));
+  // Rutas y Transporte traen su propia barra abajo: con dos juntas no se sabía cuál usar. Al resto
+  // de Traccar se vuelve con la flecha de arriba.
+  const menuPropio = /^\/(rutas|transporte)(\/|$)/.test(location.pathname);
 
   const newServer = useSelector((state) => state.session.server.newServer);
   const termsUrl = useSelector((state) => state.session.server.attributes.termsUrl);
@@ -98,7 +101,7 @@ const App = () => {
       <div className={classes.page}>
         <Outlet />
       </div>
-      {!desktop && !features.disableTabs && (
+      {!desktop && !menuPropio && !features.disableTabs && (
         <div className={classes.menu}>
           <BottomMenu />
         </div>

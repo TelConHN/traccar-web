@@ -38,6 +38,7 @@ import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import { map } from '../map/core/MapView';
 import transporteApi from './api';
 import { prepararLinea, metroSobre, muestrear } from './geo';
+import { AMARILLO, OSCURO } from '../servicios/colores';
 
 /// Hasta cuántos puntos guía se muestran de a uno en la lista (arriba de eso se agrupan: un
 /// viaje grabado deja decenas y la lista dejaría de servir para leer el orden).
@@ -46,8 +47,6 @@ const LISTA_GUIAS_SUELTAS = 12;
 export const MAX_PUNTOS = 50;
 /// Un toque a menos de esto (en pantalla) de la línea se inserta entre dos puntos.
 const TOQUE_SOBRE_LINEA_PX = 16;
-const OSCURO = '#18181b';
-const AMARILLO = '#FFC800';
 
 let secuencia = 0;
 export const nuevoPunto = ({ latitud, longitud, guia = false, nombre = '' }) => {
@@ -423,7 +422,12 @@ export const PanelTrazo = ({
     <Stack spacing={1.5}>
       {!soloGuias && (
         <Box>
-          <Typography variant="caption" color="text.secondary">
+          <Typography
+            variant="caption"
+            sx={{
+              color: 'text.secondary',
+            }}
+          >
             Tocar el mapa agrega
           </Typography>
           <ToggleButtonGroup
@@ -445,13 +449,23 @@ export const PanelTrazo = ({
         </Box>
       )}
 
-      <Typography variant="body2" color="text.secondary">
+      <Typography
+        variant="body2"
+        sx={{
+          color: 'text.secondary',
+        }}
+      >
         {soloGuias
           ? 'Arrastrá los puntos a la calle correcta y tocá los que sobran para quitarlos. Tocá sobre la línea para agregar uno entre dos.'
           : 'Tocá el mapa en el orden del recorrido, de la primera parada a la última.'}
       </Typography>
       {!soloGuias && (
-        <Typography variant="body2" color="text.secondary">
+        <Typography
+          variant="body2"
+          sx={{
+            color: 'text.secondary',
+          }}
+        >
           Entre dos puntos, el trazo va por <strong>las calles más rápidas</strong>. Si el bus va
           por otra —porque recoge gente, evita un tramo o da una vuelta que solo él hace—, tocá{' '}
           <strong>Punto guía</strong> sobre esa calle: no es una parada, solo obliga a pasar por
@@ -462,7 +476,12 @@ export const PanelTrazo = ({
 
       {puntos.length >= 2 && (
         <Box>
-          <Typography variant="body2" fontWeight={600}>
+          <Typography
+            variant="body2"
+            sx={{
+              fontWeight: 600,
+            }}
+          >
             {trazado.metros ? `${(trazado.metros / 1000).toFixed(1)} km` : 'Trazando…'}
             {!soloGuias && ` · ${paradas} ${paradas === 1 ? 'parada' : 'paradas'}`}
             {` · ${guias} ${guias === 1 ? 'punto guía' : 'puntos guía'}`}
@@ -489,7 +508,13 @@ export const PanelTrazo = ({
             Entre {nombreDe(t.desde)} y {nombreDe(t.hasta)} el trazo <strong>da la vuelta</strong>:{' '}
             {(t.metros / 1000).toFixed(1)} km para {(t.recta / 1000).toFixed(1)} km en línea recta.
           </Typography>
-          <Typography variant="caption" color="text.secondary" display="block">
+          <Typography
+            variant="caption"
+            sx={{
+              color: 'text.secondary',
+              display: 'block',
+            }}
+          >
             Suele pasar cuando el punto quedó fuera de orden o del lado contrario de un bulevar.
           </Typography>
           <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
@@ -519,13 +544,14 @@ export const PanelTrazo = ({
             <ListItem
               key={f.clave}
               disableGutters
-              sx={{ gap: 1, pr: soloGuias ? 5 : 19 }}
+              sx={{ gap: 1, pr: soloGuias ? 6.5 : 20.5 }}
               secondaryAction={
                 <Stack direction="row">
                   <Tooltip title="Subir un lugar">
                     <span>
                       <IconButton
                         size="small"
+                        aria-label="Subir un lugar"
                         disabled={f.indice === 0}
                         onClick={() => mover(f.indice, -1)}
                       >
@@ -537,6 +563,7 @@ export const PanelTrazo = ({
                     <span>
                       <IconButton
                         size="small"
+                        aria-label="Bajar un lugar"
                         disabled={f.indice === puntos.length - 1}
                         onClick={() => mover(f.indice, 1)}
                       >
@@ -552,6 +579,7 @@ export const PanelTrazo = ({
                   <Tooltip title="Quitar">
                     <IconButton
                       size="small"
+                      sx={{ ml: 1.5 }}
                       onClick={() => onCambiar(puntos.filter((x) => x.id !== f.parada.id))}
                     >
                       <DeleteIcon fontSize="small" />
@@ -566,6 +594,12 @@ export const PanelTrazo = ({
                 fullWidth
                 value={f.parada.nombre}
                 placeholder="Nombre de la parada"
+                onFocus={() =>
+                  map.easeTo({
+                    center: [f.parada.longitud, f.parada.latitud],
+                    zoom: Math.max(map.getZoom(), 15),
+                  })
+                }
                 onChange={(e) =>
                   onCambiar(
                     puntos.map((x) =>
@@ -579,7 +613,7 @@ export const PanelTrazo = ({
             <ListItem
               key={f.clave}
               disableGutters
-              sx={{ gap: 1, pr: f.guias.length === 1 && !soloGuias ? 19 : 5, minHeight: 36 }}
+              sx={{ gap: 1, pr: f.guias.length === 1 && !soloGuias ? 20.5 : 6.5, minHeight: 36 }}
               secondaryAction={
                 <Stack direction="row">
                   {f.guias.length === 1 && !soloGuias && (
@@ -588,6 +622,7 @@ export const PanelTrazo = ({
                         <span>
                           <IconButton
                             size="small"
+                            aria-label="Subir un lugar"
                             disabled={f.indice === 0}
                             onClick={() => mover(f.indice, -1)}
                           >
@@ -599,6 +634,7 @@ export const PanelTrazo = ({
                         <span>
                           <IconButton
                             size="small"
+                            aria-label="Bajar un lugar"
                             disabled={f.indice === puntos.length - 1}
                             onClick={() => mover(f.indice, 1)}
                           >
@@ -616,6 +652,7 @@ export const PanelTrazo = ({
                   <Tooltip title={f.guias.length === 1 ? 'Quitar' : 'Quitar estos puntos guía'}>
                     <IconButton
                       size="small"
+                      sx={{ ml: 1.5 }}
                       onClick={() => {
                         const quitar = new Set(f.guias.map((g) => g.id));
                         onCambiar(puntos.filter((x) => !quitar.has(x.id)));
@@ -628,7 +665,13 @@ export const PanelTrazo = ({
               }
             >
               <Numero guia />
-              <Typography variant="body2" color="text.secondary" sx={{ flexGrow: 1 }}>
+              <Typography
+                variant="body2"
+                sx={{
+                  color: 'text.secondary',
+                  flexGrow: 1,
+                }}
+              >
                 {f.guias.length === 1
                   ? 'Punto guía · se pasa, no se para'
                   : `${f.guias.length} puntos guía`}
@@ -638,7 +681,14 @@ export const PanelTrazo = ({
         )}
       </List>
 
-      <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+      <Stack
+        direction="row"
+        spacing={1}
+        useFlexGap
+        sx={{
+          flexWrap: 'wrap',
+        }}
+      >
         <Button
           size="small"
           startIcon={<UndoIcon />}

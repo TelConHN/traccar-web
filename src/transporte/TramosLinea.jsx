@@ -19,6 +19,7 @@ import {
 import DeleteIcon from '@mui/icons-material/Delete';
 import transporteApi from './api';
 import { prepararLinea, recortar, colorDeLimite } from './geo';
+import { VERDE_MAPA } from '../servicios/colores';
 
 const LIMITES = [30, 40, 50, 60, 70, 80, 90, 100];
 
@@ -82,7 +83,7 @@ const TramosLinea = ({
       }
     });
     propuestas.forEach((p, i) => {
-      capas.push({ clave: `p-${i}`, coordenadas: p.trazo, color: '#16a34a' });
+      capas.push({ clave: `p-${i}`, coordenadas: p.trazo, color: VERDE_MAPA });
     });
     onCapas?.(capas);
     // Solo cuando cambia lo que se dibuja, no cuando el padre rehace su función.
@@ -104,7 +105,7 @@ const TramosLinea = ({
       );
       setTramos(await transporteApi.guardarTramos(linea.id, variante.id, cuerpo));
       setSucio(false);
-      setAviso('Tramos guardados. Los buses de esta línea van a pasar a reportar cada 15 s.');
+      setAviso('Tramos guardados. Los buses de este recorrido van a pasar a reportar cada 15 s.');
     } catch (e) {
       setError(e.message);
     }
@@ -118,7 +119,7 @@ const TramosLinea = ({
         hastaMetro: p.hastaMetro,
         trazo: p.trazo,
       });
-      setAviso('La línea quedó actualizada con la calle que usan los buses.');
+      setAviso('El recorrido quedó actualizado con la calle que usan los buses.');
       onCambioLinea?.();
     } catch (e) {
       setError(e.message);
@@ -144,7 +145,7 @@ const TramosLinea = ({
         <TextField
           select
           size="small"
-          label="Límite general de la línea"
+          label="Límite general del recorrido"
           value={linea.limiteGeneralKmh ?? ''}
           onChange={async (e) => {
             const valor = e.target.value === '' ? null : Number(e.target.value);
@@ -170,10 +171,20 @@ const TramosLinea = ({
           convierte a metros con las paradas. */}
       {puedeEditar && variante.paradas?.length > 1 && (
         <Stack spacing={1}>
-          <Typography variant="body2" fontWeight={600}>
+          <Typography
+            variant="body2"
+            sx={{
+              fontWeight: 600,
+            }}
+          >
             Entre paradas
           </Typography>
-          <Typography variant="caption" color="text.secondary">
+          <Typography
+            variant="caption"
+            sx={{
+              color: 'text.secondary',
+            }}
+          >
             {conLimitador
               ? 'Estos límites avisan cuando el bus se pasa. El limitador que lleva el vehículo es un solo número para todo el recorrido: se carga en Ajustes → Límite de velocidad.'
               : 'Estos límites avisan cuando el bus se pasa. Para que además el vehículo no pueda pasar de esa velocidad hace falta el limitador, que es un aparato que se instala: escribinos y te lo cotizamos.'}
@@ -184,7 +195,14 @@ const TramosLinea = ({
               (t) => t.desdeParada === p.orden && t.hastaParada === siguiente.orden,
             );
             return (
-              <Stack key={p.id ?? p.orden} direction="row" spacing={1} alignItems="center">
+              <Stack
+                key={p.id ?? p.orden}
+                direction="row"
+                spacing={1}
+                sx={{
+                  alignItems: 'center',
+                }}
+              >
                 <Typography variant="body2" sx={{ flex: '1 1 0', minWidth: 0 }}>
                   {p.nombre} → {siguiente.nombre}
                 </Typography>
@@ -227,13 +245,25 @@ const TramosLinea = ({
       )}
 
       {tramos.length === 0 && (
-        <Typography variant="body2" color="text.secondary">
+        <Typography
+          variant="body2"
+          sx={{
+            color: 'text.secondary',
+          }}
+        >
           Sin tramos.{' '}
           {puedeEditar && 'Elegí «Marcar tramo» y tocá el inicio y el fin sobre la línea.'}
         </Typography>
       )}
       {tramos.map((t, i) => (
-        <Stack key={`${t.desdeMetro ?? i}-${i}`} direction="row" spacing={1} alignItems="center">
+        <Stack
+          key={`${t.desdeMetro ?? i}-${i}`}
+          direction="row"
+          spacing={1}
+          sx={{
+            alignItems: 'center',
+          }}
+        >
           <Chip
             size="small"
             sx={{ bgcolor: colorDeLimite(t.limiteKmh), color: '#fff', minWidth: 58 }}
@@ -248,7 +278,13 @@ const TramosLinea = ({
               km {km(t.desdeMetro)} → {km(t.hastaMetro)}
             </Typography>
           ) : (
-            <Typography variant="body2" sx={{ flexGrow: 1 }} color="text.secondary">
+            <Typography
+              variant="body2"
+              sx={{
+                color: 'text.secondary',
+                flexGrow: 1,
+              }}
+            >
               Marcado en el mapa (se ubica al guardar)
             </Typography>
           )}
@@ -274,6 +310,7 @@ const TramosLinea = ({
               </TextField>
               <IconButton
                 size="small"
+                aria-label="Quitar el tramo"
                 onClick={() => {
                   setTramos((ts) => ts.filter((_, j) => j !== i));
                   setSucio(true);

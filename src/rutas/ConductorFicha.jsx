@@ -27,9 +27,12 @@ import {
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import LocalShippingIcon from '@mui/icons-material/LocalShipping';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import rutasApi from './api';
 import { useEffectAsync } from '../reactHelper';
+import Espera from '../servicios/Espera';
+import { comoBoton, conTeclado } from '../servicios/teclado';
 
 // Cómo se supo que el vehículo estuvo en la parada, de la prueba más fuerte a la más débil. Los
 // colores son los cuatro primeros de la paleta categórica, validados para daltonismo en los dos
@@ -55,8 +58,8 @@ const useStyles = makeStyles()((theme) => ({
     [theme.breakpoints.down('md')]: { gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' },
   },
   tira: { padding: theme.spacing(1.5, 2) },
-  etiqueta: { fontSize: '0.78rem', color: theme.palette.text.secondary },
-  valor: { fontSize: '1.8rem', fontWeight: 600, lineHeight: 1.15 },
+  etiqueta: { fontSize: '0.75rem', color: theme.palette.text.secondary },
+  valor: { fontSize: '1.75rem', fontWeight: 600, lineHeight: 1.15 },
   barra: {
     display: 'flex',
     gap: 2,
@@ -95,7 +98,7 @@ const useStyles = makeStyles()((theme) => ({
     bottom: 3,
     borderRadius: 4,
     padding: theme.spacing(0, 0.75),
-    fontSize: '0.72rem',
+    fontSize: '0.75rem',
     fontWeight: 600,
     whiteSpace: 'nowrap',
     overflow: 'hidden',
@@ -108,7 +111,7 @@ const useStyles = makeStyles()((theme) => ({
     backgroundColor: theme.palette.primary.main,
     color: theme.palette.primary.contrastText,
   },
-  cerrada: { backgroundColor: theme.palette.grey[500], color: theme.palette.common.white },
+  cerrada: { backgroundColor: theme.palette.grey[600], color: theme.palette.common.white },
   borrador: {
     border: `2px dashed ${theme.palette.primary.main}`,
     color: theme.palette.text.primary,
@@ -168,11 +171,23 @@ const Tira = ({ classes, etiqueta, valor, detalle, diferencia, subirEsBueno, uni
       <Typography className={classes.etiqueta}>{etiqueta}</Typography>
       <Typography className={classes.valor}>{valor}</Typography>
       {detalle && (
-        <Typography variant="caption" color="text.secondary" display="block">
+        <Typography
+          variant="caption"
+          sx={{
+            color: 'text.secondary',
+            display: 'block',
+          }}
+        >
           {detalle}
         </Typography>
       )}
-      <Typography variant="caption" color={color} display="block">
+      <Typography
+        variant="caption"
+        color={color}
+        sx={{
+          display: 'block',
+        }}
+      >
         {diferencia == null
           ? 'sin mes anterior para comparar'
           : `${diferencia > 0 ? '+' : ''}${diferencia}${unidad} vs. mes anterior`}
@@ -210,7 +225,7 @@ const ConductorFicha = ({ conductorId }) => {
 
   const volver = (
     <Button startIcon={<ArrowBackIcon />} onClick={() => navigate('/rutas/usuarios')}>
-      Usuarios
+      Conductores
     </Button>
   );
 
@@ -218,7 +233,7 @@ const ConductorFicha = ({ conductorId }) => {
     return (
       <Stack sx={{ p: 2 }} spacing={2}>
         {volver}
-        {cargando && <LinearProgress />}
+        {cargando && <Espera />}
         {error && <Alert severity="error">{error}</Alert>}
       </Stack>
     );
@@ -269,7 +284,15 @@ const ConductorFicha = ({ conductorId }) => {
       {cargando && <LinearProgress />}
       {error && <Alert severity="error">{error}</Alert>}
 
-      <Stack direction="row" alignItems="center" spacing={1.5} sx={{ flexWrap: 'wrap', gap: 1 }}>
+      <Stack
+        direction="row"
+        spacing={1.5}
+        sx={{
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 1,
+        }}
+      >
         <Typography variant="h5">{conductor.nombre}</Typography>
         <Chip size="small" label="Conductor" />
         <Chip
@@ -281,14 +304,51 @@ const ConductorFicha = ({ conductorId }) => {
               : 'Sin horario definido'
           }
         />
-        <Typography variant="body2" color="text.secondary">
+        <Typography
+          variant="body2"
+          sx={{
+            color: 'text.secondary',
+          }}
+        >
           {conductor.correo}
         </Typography>
       </Stack>
 
+      <Paper variant="outlined" sx={{ p: 2 }}>
+        <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
+          Qué vehículos manejó en {nombreMes(ficha.mes)}
+        </Typography>
+        {ficha.vehiculos.length === 0 ? (
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            Ninguno: no tuvo rutas ese mes.
+          </Typography>
+        ) : (
+          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', mt: 1 }}>
+            {ficha.vehiculos.map((v) => (
+              <Chip
+                key={v.id}
+                icon={<LocalShippingIcon />}
+                label={`${v.nombre} · ${v.rutas} ${v.rutas === 1 ? 'ruta' : 'rutas'} · la última el ${diaCorto(v.ultima)}`}
+                sx={{ height: 'auto', py: 0.5, '& .MuiChip-label': { whiteSpace: 'normal' } }}
+              />
+            ))}
+          </Stack>
+        )}
+      </Paper>
+
       {/* ── 1. El mes ───────────────────────────────────────────────────── */}
-      <Stack direction="row" alignItems="center" spacing={1}>
-        <IconButton size="small" onClick={() => setMes(otroMes(ficha.mes, -1))}>
+      <Stack
+        direction="row"
+        spacing={1}
+        sx={{
+          alignItems: 'center',
+        }}
+      >
+        <IconButton
+          size="small"
+          aria-label="Mes anterior"
+          onClick={() => setMes(otroMes(ficha.mes, -1))}
+        >
           <ChevronLeftIcon />
         </IconButton>
         <Typography
@@ -297,7 +357,11 @@ const ConductorFicha = ({ conductorId }) => {
         >
           {nombreMes(ficha.mes)}
         </Typography>
-        <IconButton size="small" onClick={() => setMes(otroMes(ficha.mes, 1))}>
+        <IconButton
+          size="small"
+          aria-label="Mes siguiente"
+          onClick={() => setMes(otroMes(ficha.mes, 1))}
+        >
           <ChevronRightIcon />
         </IconButton>
       </Stack>
@@ -350,13 +414,24 @@ const ConductorFicha = ({ conductorId }) => {
       {/* ── 2. ¿Se puede confiar en lo que reporta? ──────────────────────── */}
       <Paper variant="outlined" sx={{ p: 2 }}>
         <Typography variant="subtitle1">¿Se puede confiar en lo que reporta?</Typography>
-        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+        <Typography
+          variant="body2"
+          sx={{
+            color: 'text.secondary',
+            mb: 1.5,
+          }}
+        >
           Cómo se supo que el vehículo estuvo en cada parada. Lo que confirma el GPS del carro no
           depende de que el conductor toque un botón.
         </Typography>
 
         {totalLlegadas === 0 ? (
-          <Typography variant="body2" color="text.secondary">
+          <Typography
+            variant="body2"
+            sx={{
+              color: 'text.secondary',
+            }}
+          >
             Todavía no hay paradas resueltas este mes.
           </Typography>
         ) : (
@@ -380,7 +455,14 @@ const ConductorFicha = ({ conductorId }) => {
             {/* La leyenda es también la tabla: cada tramo con su nombre, cantidad y parte. */}
             <Stack spacing={0.75} sx={{ mt: 1.5 }}>
               {COMO_LLEGO.map((c) => (
-                <Stack key={c.clave} direction="row" alignItems="center" spacing={1}>
+                <Stack
+                  key={c.clave}
+                  direction="row"
+                  spacing={1}
+                  sx={{
+                    alignItems: 'center',
+                  }}
+                >
                   <span
                     className={classes.muestra}
                     style={{ backgroundColor: oscuro ? c.oscuro : c.claro }}
@@ -419,7 +501,12 @@ const ConductorFicha = ({ conductorId }) => {
               sin decir qué pasó.
             </Alert>
           )}
-          <Typography variant="body2" color="text.secondary">
+          <Typography
+            variant="body2"
+            sx={{
+              color: 'text.secondary',
+            }}
+          >
             {e.puntosCorregidos}{' '}
             {e.puntosCorregidos === 1 ? 'punto corregido' : 'puntos corregidos'} · {e.desvios}{' '}
             {e.desvios === 1 ? 'desvío de ruta' : 'desvíos de ruta'} · {e.noEntregadas}{' '}
@@ -442,30 +529,52 @@ const ConductorFicha = ({ conductorId }) => {
 
       {/* ── 3. La semana ────────────────────────────────────────────────── */}
       <Paper variant="outlined" sx={{ p: 2 }}>
-        <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+        <Stack
+          direction="row"
+          spacing={1}
+          sx={{
+            alignItems: 'center',
+            mb: 1,
+          }}
+        >
           <Typography variant="subtitle1" sx={{ flexGrow: 1 }}>
             Semana del {diaLargo(ficha.semana.desde)}
           </Typography>
-          <IconButton size="small" onClick={() => setSemana(otraSemana(ficha.semana.desde, -1))}>
+          <IconButton
+            size="small"
+            aria-label="Semana anterior"
+            onClick={() => setSemana(otraSemana(ficha.semana.desde, -1))}
+          >
             <ChevronLeftIcon />
           </IconButton>
           <Button size="small" onClick={() => setSemana(hoyTexto())}>
             Esta semana
           </Button>
-          <IconButton size="small" onClick={() => setSemana(otraSemana(ficha.semana.desde, 1))}>
+          <IconButton
+            size="small"
+            aria-label="Semana siguiente"
+            onClick={() => setSemana(otraSemana(ficha.semana.desde, 1))}
+          >
             <ChevronRightIcon />
           </IconButton>
         </Stack>
 
         <div className={classes.fila}>
           <span />
-          <Stack direction="row" justifyContent="space-between">
+          <Stack
+            direction="row"
+            sx={{
+              justifyContent: 'space-between',
+            }}
+          >
             {marcas.map((m) => (
               <Typography
                 key={m}
                 variant="caption"
-                color="text.secondary"
-                sx={{ fontSize: { xs: '0.75rem', md: '0.6875rem' } }}
+                sx={{
+                  color: 'text.secondary',
+                  fontSize: '0.75rem',
+                }}
               >
                 {`${Math.floor(m / 60) % 12 || 12} ${Math.floor(m / 60) < 12 ? 'am' : 'pm'}`}
               </Typography>
@@ -492,7 +601,7 @@ const ConductorFicha = ({ conductorId }) => {
                     <Tooltip
                       key={r.id}
                       title={`${r.nombre || 'Ruta sin nombre'} · ${hora(r.salida)} a ${hora(r.fin)} · ${
-                        { borrador: 'sin despachar', despachada: 'despachada', cerrada: 'cerrada' }[
+                        { borrador: 'sin enviar', despachada: 'enviada', cerrada: 'cerrada' }[
                           r.estado
                         ] ?? r.estado
                       }`}
@@ -500,7 +609,7 @@ const ConductorFicha = ({ conductorId }) => {
                       <div
                         className={cx(classes.bloque, classes[r.estado])}
                         style={pos(minutosDelDia(r.salida), minutosDelDia(r.fin))}
-                        onClick={() => navigate(`/rutas/${r.id}`)}
+                        {...comoBoton(() => navigate(`/rutas/${r.id}`))}
                       >
                         {r.nombre || hora(r.salida)}
                       </div>
@@ -510,8 +619,15 @@ const ConductorFicha = ({ conductorId }) => {
             </div>
           ))}
         </Stack>
-        <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: 'block' }}>
-          Sólido: despachada · gris: cerrada · punteado: sin despachar · sombreado: su horario.
+        <Typography
+          variant="caption"
+          sx={{
+            color: 'text.secondary',
+            mt: 1,
+            display: 'block',
+          }}
+        >
+          Sólido: enviada · gris: cerrada · punteado: sin enviar · sombreado: su horario.
         </Typography>
       </Paper>
 
@@ -521,7 +637,14 @@ const ConductorFicha = ({ conductorId }) => {
           Próximas rutas
         </Typography>
         {ficha.proximas.length === 0 ? (
-          <Typography variant="body2" color="text.secondary" sx={{ px: 2, pb: 2 }}>
+          <Typography
+            variant="body2"
+            sx={{
+              color: 'text.secondary',
+              px: 2,
+              pb: 2,
+            }}
+          >
             No tiene rutas cargadas de hoy en adelante.
           </Typography>
         ) : (
@@ -541,18 +664,26 @@ const ConductorFicha = ({ conductorId }) => {
                   key={r.id}
                   hover
                   sx={{ cursor: 'pointer' }}
-                  onClick={() => navigate(`/rutas/${r.id}`)}
+                  {...conTeclado(() => navigate(`/rutas/${r.id}`))}
                 >
                   <TableCell sx={{ textTransform: 'capitalize' }}>{diaCorto(r.fecha)}</TableCell>
                   <TableCell>
                     {r.nombre || 'Sin nombre'}
-                    <Typography variant="caption" color="text.secondary" display="block">
+                    <Typography
+                      variant="caption"
+                      sx={{
+                        color: 'text.secondary',
+                        display: 'block',
+                      }}
+                    >
                       {r.paradas.length} paradas
                     </Typography>
                     <Typography
                       variant="caption"
-                      color="text.secondary"
-                      sx={{ display: { xs: 'block', md: 'none' } }}
+                      sx={{
+                        color: 'text.secondary',
+                        display: { xs: 'block', md: 'none' },
+                      }}
                     >
                       {hora(r.salida)} a {hora(r.fin)} · {r.vehiculo}
                     </Typography>
@@ -568,7 +699,7 @@ const ConductorFicha = ({ conductorId }) => {
                   <TableCell>
                     <Chip
                       size="small"
-                      label={r.estado === 'despachada' ? 'Despachada' : 'Sin despachar'}
+                      label={r.estado === 'despachada' ? 'Enviada' : 'Sin enviar'}
                       color={r.estado === 'despachada' ? 'primary' : 'default'}
                       variant={r.estado === 'despachada' ? 'filled' : 'outlined'}
                     />
