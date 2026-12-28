@@ -225,6 +225,8 @@
     "errorTitle": "Error",
     "errorGeneral": "Parámetros no válidos o incumplimiento de restricciones",
     "errorConnection": "Error en la conexión",
+    "errorNoInternet": "Sin conexión a internet. Revise sus datos móviles o el Wi-Fi.",
+    "errorServerUnreachable": "Sin conexión con el servidor. Revise su señal o cambie entre Wi-Fi y datos móviles.",
     "errorSocket": "Error de conexión WebSocket",
     "errorZero": "No puede ser cero",
     "userEmail": "Correo electrónico",

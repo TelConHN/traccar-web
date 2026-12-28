@@ -224,6 +224,8 @@
     "errorTitle": "Error",
     "errorGeneral": "Invalid parameters or constraint violation",
     "errorConnection": "Connection error",
+    "errorNoInternet": "No internet connection. Check your mobile data or Wi-Fi.",
+    "errorServerUnreachable": "Can't reach the server. Check your signal or switch between Wi-Fi and mobile data.",
     "errorSocket": "WebSocket connection error",
     "errorZero": "Can't be zero",
     "userEmail": "Email",
