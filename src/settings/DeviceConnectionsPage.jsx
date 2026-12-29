@@ -8,6 +8,7 @@ import {
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import LinkField from '../common/components/LinkField';
+import GeofenceLinkField from '../other/GeofenceLinkField';
 import { useTranslation } from '../common/components/LocalizationProvider';
 import SettingsMenu from './components/SettingsMenu';
 import { formatNotificationTitle } from '../common/util/formatter';
@@ -42,14 +43,7 @@ const DeviceConnectionsPage = () => {
               keyLink="linkedDeviceId"
               label={t('deviceTitle')}
             />
-            <LinkField
-              endpointAll="api/geofences"
-              endpointLinked={`api/geofences?deviceId=${id}`}
-              baseId={id}
-              keyBase="deviceId"
-              keyLink="geofenceId"
-              label={t('sharedGeofences')}
-            />
+            <GeofenceLinkField baseId={id} keyBase="deviceId" />
             <LinkField
               endpointAll="api/notifications"
               endpointLinked={`api/notifications?deviceId=${id}`}

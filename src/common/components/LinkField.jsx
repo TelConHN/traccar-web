@@ -16,6 +16,7 @@ const LinkField = ({
   keyBase,
   keyLink,
   titleGetter = defaultTitleGetter,
+  helperText,
 }) => {
   const t = useTranslation();
   const dispatch = useDispatch();
@@ -94,6 +95,7 @@ const LinkField = ({
         <TextField
           {...params}
           label={label}
+          helperText={helperText}
           placeholder={!active ? t('reportShow') : null}
           onFocus={() => setActive(true)}
           slotProps={{

@@ -205,7 +205,9 @@ const NotificationPage = () => {
                     }
                     setItem({ ...item, attributes });
                   }}
-                  endpoint="api/geofences"
+                  // Con solo las propias, al editar el aviso de un cliente sus geocercas no salían
+                  // en la lista y se perdían del filtro al agregar o quitar cualquier otra.
+                  endpoint={admin ? 'api/geofences?all=true' : 'api/geofences'}
                   keyGetter={(it) => String(it.id)}
                   label={t('sharedGeofences')}
                 />

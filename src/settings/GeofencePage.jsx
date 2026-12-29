@@ -31,16 +31,25 @@ import {
   fetchAssignments,
   filterUsers,
   geofenceClients,
+  geofenceDeviceIds,
   renderUserOption,
 } from '../other/geofenceAssignments';
 import GeofenceDevicesPanel from '../other/GeofenceDevicesPanel';
 import GeofenceAlertsPanel from '../other/GeofenceAlertsPanel';
+import GeofenceClientAlerts from '../other/GeofenceClientAlerts';
 
 const permission = (userId, geofenceId, method) =>
   fetchOrThrow('/api/permissions', {
     method,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ userId, geofenceId }),
+  });
+
+const linkDevices = (deviceIds, geofenceId) =>
+  fetchOrThrow('/api/permissions/bulk', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(deviceIds.map((deviceId) => ({ deviceId, geofenceId }))),
   });
 
 const GeofencePage = () => {
@@ -63,6 +72,7 @@ const GeofencePage = () => {
   const [owner, setOwner] = useState();
   const [clientId, setClientId] = useState(null);
   const [notice, setNotice] = useState();
+  const [addToCars, setAddToCars] = useState(true);
 
   const reloadAssignments = async () => {
     const result = await fetchAssignments();
@@ -128,6 +138,18 @@ const GeofencePage = () => {
         .sort((a, b) => (a.name || '').localeCompare(b.name || ''))
     : [];
 
+  // Una geocerca solo avisa por los carros que la tienen. Al darla por primera vez a un cliente se
+  // ofrece ponerla en todos los suyos; si ya está en algún carro (p. ej. creada desde el carro en el
+  // mapa) no se ofrece, para no extenderla a los demás.
+  const withoutCars = !!data && geofenceDeviceIds(data, Number(id)).length === 0;
+  const clientDeviceIds =
+    data && clientId ? (data.userDevices[clientId] || []).filter((it) => data.devices[it]) : [];
+  const offerCars =
+    owner === 'cliente' &&
+    withoutCars &&
+    clientDeviceIds.length > 0 &&
+    !(data.geofenceUsers[id] || []).includes(clientId);
+
   const onItemSaved = async (result) => {
     dispatch(geofencesActions.update([result]));
     if (!admin || !data) {
@@ -145,15 +167,23 @@ const GeofencePage = () => {
       if (newClient) {
         await permission(clientId, result.id, 'POST');
       }
+      const carsAdded = offerCars && addToCars;
+      if (carsAdded) {
+        await linkDevices(clientDeviceIds, result.id);
+      }
       // Sale de la pestaña Administración: ahora se encuentra en Usuarios, bajo ese cliente.
       if (users.includes(currentUserId)) {
         await permission(currentUserId, result.id, 'DELETE');
       }
       if (newClient) {
-        // Quedarse para marcar los carros del cliente (no se agregan solos).
+        // Quedarse para revisar los carros y si el cliente tiene avisos de entrada y salida.
         setItem(result);
         await reloadAssignments();
-        setNotice('Guardada para el cliente. Ahora marca abajo a qué carros suyos se aplica.');
+        setNotice(
+          carsAdded
+            ? `Guardada para el cliente y puesta en sus carros (${clientDeviceIds.length}).`
+            : 'Guardada para el cliente. Ahora marca abajo a qué carros suyos se aplica.',
+        );
         return true;
       }
     }
@@ -254,10 +284,21 @@ const GeofencePage = () => {
                       label="Vigilar todos los carros (también los que se agreguen después)"
                     />
                     <Typography variant="caption" color="textSecondary">
-                      No hace falta asignarle carros. El cliente no la ve en su cuenta. Se aplica
-                      al pulsar Guardar.
+                      No hace falta asignarle carros. El cliente no la ve en su cuenta. Se aplica al
+                      pulsar Guardar.
                     </Typography>
                   </>
+                )}
+                {offerCars && (
+                  <FormControlLabel
+                    control={
+                      <Checkbox
+                        checked={addToCars}
+                        onChange={(event) => setAddToCars(event.target.checked)}
+                      />
+                    }
+                    label={`Ponerla en todos sus carros al guardar (${clientDeviceIds.length})`}
+                  />
                 )}
                 {owner === 'cliente' && (
                   <>
@@ -298,6 +339,23 @@ const GeofencePage = () => {
               </AccordionDetails>
             </Accordion>
           )}
+          {admin && id && data && geofenceClients(data, Number(id)).length > 0 && (
+            <Accordion defaultExpanded>
+              <AccordionSummary expandIcon={<ExpandMoreIcon />}>
+                <Typography variant="subtitle1">Avisos al cliente</Typography>
+              </AccordionSummary>
+              <AccordionDetails className={classes.details}>
+                {geofenceClients(data, Number(id)).map((client) => (
+                  <GeofenceClientAlerts
+                    key={client.id}
+                    geofenceId={Number(id)}
+                    client={client}
+                    currentUserId={currentUserId}
+                  />
+                ))}
+              </AccordionDetails>
+            </Accordion>
+          )}
           {admin && id && data && (
             <Accordion defaultExpanded>
               <AccordionSummary expandIcon={<ExpandMoreIcon />}>
@@ -308,6 +366,11 @@ const GeofencePage = () => {
                   <Alert severity="info">
                     Esta geocerca vigila todos los carros. Lo de abajo solo sirve si además quiere
                     que un cliente la vea en su cuenta.
+                  </Alert>
+                )}
+                {withoutCars && !item.attributes.todosLosCarros && (
+                  <Alert severity="warning">
+                    Ningún carro tiene esta geocerca: se ve en el mapa, pero no avisa.
                   </Alert>
                 )}
                 <Typography variant="caption" color="textSecondary">

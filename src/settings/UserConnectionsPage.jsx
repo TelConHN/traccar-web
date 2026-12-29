@@ -55,6 +55,7 @@ const UserConnectionsPage = () => {
               keyBase="userId"
               keyLink="geofenceId"
               label={t('sharedGeofences')}
+              helperText="Aquí solo se le da acceso para verla. Para que avise, la geocerca también debe estar en sus carros: Geocercas → editar → «Carros con esta geocerca»."
             />
             <LinkField
               endpointAll="api/notifications?all=true"

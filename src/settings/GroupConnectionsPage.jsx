@@ -8,6 +8,7 @@ import {
 } from '@mui/material';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import LinkField from '../common/components/LinkField';
+import GeofenceLinkField from '../other/GeofenceLinkField';
 import { useTranslation } from '../common/components/LocalizationProvider';
 import SettingsMenu from './components/SettingsMenu';
 import { formatNotificationTitle } from '../common/util/formatter';
@@ -34,14 +35,7 @@ const GroupConnectionsPage = () => {
             <Typography variant="subtitle1">{t('sharedConnections')}</Typography>
           </AccordionSummary>
           <AccordionDetails className={classes.details}>
-            <LinkField
-              endpointAll="api/geofences"
-              endpointLinked={`api/geofences?groupId=${id}`}
-              baseId={id}
-              keyBase="groupId"
-              keyLink="geofenceId"
-              label={t('sharedGeofences')}
-            />
+            <GeofenceLinkField baseId={id} keyBase="groupId" />
             <LinkField
               endpointAll="api/notifications"
               endpointLinked={`api/notifications?groupId=${id}`}
