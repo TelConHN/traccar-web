@@ -36,6 +36,7 @@ import { useEffectAsync } from '../reactHelper';
 import { useConfirmar } from '../servicios/Confirmar';
 import { OPERACIONES } from './operaciones';
 import EnviarEnlaces from './EnviarEnlaces';
+import EnlacesEnLote from './EnlacesEnLote';
 import { useGuia } from './GuiaPasos';
 import transporteApi from './api';
 import Espera from '../servicios/Espera';
@@ -68,6 +69,9 @@ const mensaje = (operacion, clase, etiqueta, url) => {
   return `Hola. Con este enlace ves en vivo tu bus mientras va en ruta y cuánto falta para tu parada: ${url}`;
 };
 
+const enlaceWhatsApp = (telefono, texto) =>
+  `https://wa.me/${telefonoWhatsApp(telefono)}?text=${encodeURIComponent(texto)}`;
+
 const Compartir = ({ operacion }) => {
   const { manda } = useGuia();
   const op = OPERACIONES[operacion];
@@ -76,6 +80,7 @@ const Compartir = ({ operacion }) => {
   const [pasajeros, setPasajeros] = useState([]);
   const [grupos, setGrupos] = useState([]);
   const [lineas, setLineas] = useState([]);
+  const [avisos, setAvisos] = useState(null);
   const [error, setError] = useState('');
   const [nuevo, setNuevo] = useState(null);
   const [recienCreado, setRecienCreado] = useState(null);
@@ -95,6 +100,8 @@ const Compartir = ({ operacion }) => {
         const [p, g] = await Promise.all([transporteApi.pasajeros(), transporteApi.grupos()]);
         setPasajeros(p);
         setGrupos(g);
+        // Es solo un dato de más: si falla, la pantalla sigue.
+        setAvisos(await transporteApi.avisosDeHoy().catch(() => null));
       }
       setError('');
     } catch (err) {
@@ -104,18 +111,21 @@ const Compartir = ({ operacion }) => {
   useEffectAsync(cargar, []);
 
   // Un contacto por fila: los hermanos comparten enlace.
-  const contactos = [...new Map(pasajeros.map((p) => [p.contactoId, p])).values()].map((p) => ({
-    id: p.contactoId,
-    nombre: pasajeros
-      .filter((x) => x.contactoId === p.contactoId)
-      .map((x) => x.nombre)
-      .join(', '),
-    sinParada: pasajeros
-      .filter((x) => x.contactoId === p.contactoId)
-      .every((x) => x.asignaciones.length === 0),
-    persona: p.contacto?.personas?.[0]?.nombre ?? null,
-    telefono: p.contacto?.personas?.find((x) => x.telefono)?.telefono ?? null,
-  }));
+  const porContacto = new Map();
+  pasajeros.forEach((p) =>
+    porContacto.set(p.contactoId, [...(porContacto.get(p.contactoId) ?? []), p]),
+  );
+  const contactos = [...porContacto].map(([id, suyos]) => {
+    const personas = suyos[0].contacto?.personas ?? [];
+    return {
+      id,
+      nombre: suyos.map((x) => x.nombre).join(', '),
+      sinParada: suyos.every((x) => x.asignaciones.length === 0),
+      persona: personas[0]?.nombre ?? null,
+      telefono: personas.find((x) => x.telefono)?.telefono ?? null,
+      correo: personas.find((x) => x.correo)?.correo ?? null,
+    };
+  });
   const otros = (enlaces ?? []).filter((e) => !hayPasajeros || e.clase !== 'personal');
 
   const enviar = async (lista) => {
@@ -262,6 +272,23 @@ const Compartir = ({ operacion }) => {
           Primero cargá {op.pasajeros.plural.toLowerCase()}: acá aparece cada {op.pasajeros.quien}{' '}
           con su botón para mandarle el enlace.
         </Alert>
+      )}
+      {avisos?.omitidos > 0 && (
+        <Alert severity="warning" sx={{ mb: 1.5 }}>
+          Hoy {avisos.omitidos} avisos por correo no salieron porque se llegó al tope por hora. A
+          quien toca «Avisarme en este teléfono» en su enlace le llegan siempre.
+        </Alert>
+      )}
+      {enlaces && contactos.length > 0 && (
+        <EnlacesEnLote
+          operacion={operacion}
+          contactos={contactos}
+          enlaces={enlaces}
+          palabras={op.pasajeros}
+          mensajeDe={(etiqueta, direccion) => mensaje(operacion, 'personal', etiqueta, direccion)}
+          whatsappDe={enlaceWhatsApp}
+          onListo={cargar}
+        />
       )}
       {enlaces && contactos.length > 0 && (
         <EnviarEnlaces
@@ -456,7 +483,10 @@ const Compartir = ({ operacion }) => {
             variant="contained"
             size="large"
             startIcon={<WhatsAppIcon />}
-            href={`https://wa.me/${telefonoWhatsApp(envio.actual?.telefono)}?text=${encodeURIComponent(mensaje(operacion, recienCreado?.clase, recienCreado?.etiqueta, url))}`}
+            href={enlaceWhatsApp(
+              envio.actual?.telefono,
+              mensaje(operacion, recienCreado?.clase, recienCreado?.etiqueta, url),
+            )}
             target="_blank"
             rel="noopener noreferrer"
           >

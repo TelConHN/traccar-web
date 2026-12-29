@@ -150,7 +150,24 @@ const Lineas = ({ lineas }) => {
   return null;
 };
 
-const Paradas = ({ paradas, elegida, onElegir }) => {
+/// Desde qué acercamiento se distinguen las paradas cuando son muchas (`paradasDeCerca`).
+const MUCHAS_PARADAS = 60;
+const ZOOM_PARADAS = 14;
+
+const useDeCerca = () => {
+  const [cerca, setCerca] = useState(() => map.getZoom() >= ZOOM_PARADAS);
+  useEffect(() => {
+    const mirar = () => setCerca(map.getZoom() >= ZOOM_PARADAS);
+    mirar();
+    map.on('zoomend', mirar);
+    return () => map.off('zoomend', mirar);
+  }, []);
+  return cerca;
+};
+
+const Paradas = ({ paradas: todas, elegida, onElegir, deCerca }) => {
+  const cerca = useDeCerca();
+  const paradas = deCerca && !cerca && todas.length > MUCHAS_PARADAS ? [] : todas;
   const { classes, cx } = useStyles();
   const onElegirRef = useRef(onElegir);
   useEffect(() => {
@@ -386,6 +403,7 @@ const Hoja = ({ hojaRef, children, vuelve }) => {
 
 ///   vehiculos: [{ clave, nombre, lat, lon, rumbo, src, gira, pideAyuda }]
 ///   lineas: [{ clave, puntos: [[lon, lat]] }] · paradas: [{ clave, nombre, estado, lat, lon }]
+///   paradasDeCerca: con muchas paradas, se dibujan al acercar el mapa; de lejos solo lo tapan.
 ///   encuadre: { clave, puntos } — qué tiene que verse; se reencuadra cuando cambia la clave.
 ///   vista: qué está abierto en el panel (para volver arriba al cambiar).
 const Tablero = ({
@@ -396,6 +414,7 @@ const Tablero = ({
   paradas,
   paradaElegida,
   onElegirParada,
+  paradasDeCerca,
   encuadre,
   vista,
   children,
@@ -449,7 +468,12 @@ const Tablero = ({
           <Box sx={{ position: 'absolute', inset: 0 }}>
             <MapView>
               <Lineas lineas={capas} />
-              <Paradas paradas={paradas} elegida={paradaElegida} onElegir={onElegirParada} />
+              <Paradas
+                paradas={paradas}
+                elegida={paradaElegida}
+                onElegir={onElegirParada}
+                deCerca={paradasDeCerca}
+              />
               {vehiculos.map((v) => (
                 <Marcador
                   key={v.clave}

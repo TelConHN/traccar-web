@@ -122,7 +122,12 @@ const transporteApi = {
   editarPasajero: (id, datos) => enviar('PUT', `/pasajeros/${id}`, datos),
   borrarPasajero: (id) => pedir(`/pasajeros/${id}`, { method: 'DELETE' }),
   importarPasajeros: (filas) => enviar('POST', '/pasajeros/importar', { filas }),
+  pasajerosEnLote: (datos) => enviar('POST', '/pasajeros/lote', datos),
   enlaces: () => pedir('/enlaces'),
+  enlacesEnLote: (contactoIds, rehacer) =>
+    enviar('POST', '/enlaces/lote', { contactoIds, rehacer }),
+  renovarEnlaces: (venceEn) => enviar('POST', '/enlaces/renovar', { venceEn }),
+  avisosDeHoy: () => pedir('/avisos/hoy'),
   crearEnlace: (datos) => enviar('POST', '/enlaces', datos),
   regenerarEnlace: (id) => enviar('POST', `/enlaces/${id}/regenerar`),
   revocarEnlace: (id) => enviar('POST', `/enlaces/${id}/revocar`),
@@ -165,3 +170,18 @@ export const avisarPublico = async (codigo, datos) => {
 };
 
 export default transporteApi;
+
+/// «Avisarme en este teléfono». `deLaApp` marca el texto que ya viene escrito para la persona.
+export const avisosPublico = async (codigo, suscripcion) => {
+  const r = await fetch(`/api/rutas/seguir/${encodeURIComponent(codigo)}/avisos`, {
+    method: 'POST',
+    credentials: 'omit',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(suscripcion),
+  });
+  if (r.ok) return;
+  const cuerpo = await r.json().catch(() => ({}));
+  throw Object.assign(new Error(cuerpo.error ?? 'No se pudo activar.'), {
+    deLaApp: Boolean(cuerpo.error),
+  });
+};

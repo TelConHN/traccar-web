@@ -37,6 +37,7 @@ import PlaceIcon from '@mui/icons-material/Place';
 import MyLocationIcon from '@mui/icons-material/MyLocation';
 import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import { avisarPublico, seguirPublico } from './api';
+import AvisosTelefono from './AvisosTelefono';
 import AvisarAusencia from './AvisarAusencia';
 import { AMARILLO, AZUL_CAMINO, OSCURO } from '../servicios/colores';
 import { conTeclado } from '../servicios/teclado';
@@ -849,23 +850,36 @@ const SeguirContenido = () => {
   useEffect(() => {
     let vivo = true;
     let temporizador = null;
+    // Con la pantalla apagada o en otra pestaña no se pregunta: al volver se pide enseguida.
+    const otraVez = (seg) => {
+      // Un poco distinto en cada teléfono, para que no pregunten todos en el mismo segundo.
+      temporizador = setTimeout(cargar, seg * 1000 * (0.9 + Math.random() * 0.2));
+    };
+    const alVolver = () => {
+      if (document.hidden) return;
+      clearTimeout(temporizador);
+      cargar();
+    };
     const cargar = async () => {
+      if (document.hidden) return;
       try {
         const r = await seguirPublico(codigo);
         if (!vivo) return;
         setDatos(r);
         setError('');
         setSegundos(0);
-        temporizador = setTimeout(cargar, (r.refrescarSegundos ?? 15) * 1000);
+        otraVez(r.refrescarSegundos ?? 15);
       } catch (e) {
         if (!vivo) return;
         setError(e.message);
-        if (e.estado !== 404) temporizador = setTimeout(cargar, 30_000);
+        if (e.estado !== 404) otraVez(30);
       }
     };
     cargar();
+    document.addEventListener('visibilitychange', alVolver);
     return () => {
       vivo = false;
+      document.removeEventListener('visibilitychange', alVolver);
       clearTimeout(temporizador);
     };
   }, [codigo]);
@@ -1175,6 +1189,7 @@ const SeguirContenido = () => {
             ' Pedile un enlace nuevo a quien administra el transporte.'}
         </Alert>
       )}
+      {datos?.avisosClave && <AvisosTelefono codigo={codigo} clave={datos.avisosClave} />}
       {datos?.clase === 'personal' && (
         <PanelPersonal datos={datos} tipo={tipo} onVer={ver} onAusencia={cambiarAusencia} />
       )}

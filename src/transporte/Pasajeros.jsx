@@ -41,6 +41,7 @@ import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
 import DirectionsBusIcon from '@mui/icons-material/DirectionsBus';
 import DeleteIcon from '@mui/icons-material/Delete';
+import ChecklistIcon from '@mui/icons-material/Checklist';
 import UploadFileIcon from '@mui/icons-material/UploadFile';
 import DownloadIcon from '@mui/icons-material/Download';
 import { useEffectAsync } from '../reactHelper';
@@ -52,6 +53,39 @@ import ExpedientePasajero from './ExpedientePasajero';
 import Espera from '../servicios/Espera';
 import { usePorPartes } from '../servicios/PorPartes';
 import { Cara } from '../servicios/panel';
+import VariosPasajeros from './VariosPasajeros';
+
+/// De a cuántas filas se le mandan al servidor.
+const FILAS_POR_TANDA = 1500;
+
+/// Lo que el servidor rechazaría con el archivo entero: acá se dice qué fila es y entra el resto.
+const problemaDe = (f) => {
+  if (f.nombre.length > 120) return 'El nombre es demasiado largo.';
+  if (f.telefono && f.telefono.length > 30) return 'El teléfono es demasiado largo.';
+  if ([f.grupo, f.contacto, f.parada].some((x) => x && x.length > 120))
+    return 'El grupo, el contacto o la parada tienen más de 120 letras.';
+  if ((f.correo && f.correo.length > 200) || (f.horario && f.horario.length > 200))
+    return 'El correo o el horario tienen más de 200 letras.';
+  if (Math.abs(f.latitud ?? 0) > 90 || Math.abs(f.longitud ?? 0) > 180)
+    return 'La latitud o la longitud no son de este planeta: revisá la coma decimal.';
+  return null;
+};
+
+/// Las filas en tandas, sin separar a quienes se llaman igual: el servidor necesita verlos juntos para
+/// saber si son la misma persona.
+const enTandas = (filas) => {
+  const clave = (f) => f.datos.nombre.trim().toLowerCase();
+  const orden = [...filas].sort(
+    (a, b) => clave(a).localeCompare(clave(b)) || a.renglon - b.renglon,
+  );
+  const tandas = [[]];
+  orden.forEach((f, i) => {
+    const actual = tandas.at(-1);
+    if (actual.length >= FILAS_POR_TANDA && clave(f) !== clave(orden[i - 1])) tandas.push([f]);
+    else actual.push(f);
+  });
+  return tandas;
+};
 
 /// La primera asignación del formulario: con el bus ya elegido si no hay nada que elegir.
 const asignacionInicial = (opciones, busId) => {
@@ -98,6 +132,9 @@ const Pasajeros = ({ operacion, pasajeroId }) => {
   const [errorDialogo, setErrorDialogo] = useState('');
   const [importando, setImportando] = useState(false);
   const [erroresImport, setErroresImport] = useState([]);
+  // Los marcados para cambiar juntos, o null si no se está eligiendo.
+  const [marcados, setMarcados] = useState(null);
+  const [pendientes, setPendientes] = useState([]);
 
   const cargar = async () => {
     try {
@@ -270,6 +307,12 @@ const Pasajeros = ({ operacion, pasajeroId }) => {
     [
       ['Nombre es obligatorio. Lo demás es opcional.'],
       ['Grupo: si no existe, se crea.'],
+      [
+        'Ida y regreso: una fila para cada horario, con el mismo nombre, grupo y teléfono. Se cargan como una sola persona.',
+      ],
+      [
+        'Podés volver a subir el archivo: nadie se repite. Agrega o corrige lo que traen las filas y no quita nada.',
+      ],
       ['Horario: copialo como aparece en la lista de abajo.'],
       [
         'Parada: el nombre exacto. Si no la sabés, poné Latitud y Longitud de la casa y se asigna la parada más cercana.',
@@ -296,7 +339,10 @@ const Pasajeros = ({ operacion, pasajeroId }) => {
       const texto = (celda) => {
         const v = celda?.value;
         if (v == null) return null;
-        if (typeof v === 'object') return String(v.text ?? v.result ?? '').trim() || null;
+        // Con parte del texto en negrita o de color, Excel lo entrega en pedazos.
+        const junto = (x) => (x?.richText ? x.richText.map((t) => t.text).join('') : x);
+        if (typeof v === 'object')
+          return String(junto(v.richText ? v : (v.text ?? v.result)) ?? '').trim() || null;
         return String(v).trim() || null;
       };
       const numero = (celda) => {
@@ -305,11 +351,16 @@ const Pasajeros = ({ operacion, pasajeroId }) => {
         return Number.isFinite(n) ? n : null;
       };
       const filas = [];
+      const errores = [];
       hoja.eachRow((fila, n) => {
         if (n === 1) return;
         const nombre = texto(fila.getCell(1));
-        if (!nombre) return;
-        filas.push({
+        if (!nombre) {
+          const conDatos = [2, 3, 4, 5, 6, 7, 8, 9].some((i) => texto(fila.getCell(i)));
+          if (conDatos) errores.push({ fila: n, error: 'Falta el nombre.' });
+          return;
+        }
+        const datos = {
           nombre,
           grupo: texto(fila.getCell(2)),
           contacto: texto(fila.getCell(3)),
@@ -319,15 +370,40 @@ const Pasajeros = ({ operacion, pasajeroId }) => {
           parada: texto(fila.getCell(7)),
           latitud: numero(fila.getCell(8)),
           longitud: numero(fila.getCell(9)),
-        });
+        };
+        const problema = problemaDe(datos);
+        if (problema) errores.push({ fila: n, error: problema });
+        else filas.push({ renglon: n, datos });
       });
-      if (filas.length === 0) throw new Error('La hoja no tiene filas con nombre.');
-      const r = await transporteApi.importarPasajeros(filas);
-      setErroresImport(r.errores);
+      if (filas.length + errores.length === 0)
+        throw new Error('La hoja no tiene filas con nombre.');
+      const total = { creados: 0, actualizados: 0, iguales: 0 };
+      let corte = '';
+      for (const tanda of filas.length ? enTandas(filas) : []) {
+        try {
+          const r = await transporteApi.importarPasajeros(tanda.map((f) => f.datos));
+          Object.keys(total).forEach((k) => {
+            total[k] += r[k];
+          });
+          // El servidor cuenta las filas de la tanda: acá se vuelve al número que se ve en el Excel.
+          r.errores.forEach((e) => errores.push({ ...e, fila: tanda[e.fila - 2].renglon }));
+        } catch (e) {
+          corte = e.message;
+          break;
+        }
+      }
+      errores.sort((x, y) => x.fila - y.fila);
+      setErroresImport(errores);
+      const partes = [
+        `${total.creados} ${total.creados === 1 ? 'nuevo' : 'nuevos'}`,
+        `${total.actualizados} ${total.actualizados === 1 ? 'actualizado' : 'actualizados'}`,
+        `${total.iguales} sin cambios`,
+      ];
       setAviso(
-        `Se cargaron ${r.creados} de ${filas.length}.${r.errores.length ? ' Revisá las filas con error abajo.' : ''}`,
+        `${corte ? 'Se cargó una parte' : 'Listo'}: ${partes.join(' · ')}.${errores.length ? ` Hay ${errores.length} ${errores.length === 1 ? 'fila' : 'filas'} por revisar abajo.` : ''}`,
       );
       await cargar();
+      if (corte) setError(`${corte} Volvé a subir el mismo archivo: lo que ya entró no se repite.`);
     } catch (e) {
       setError(e.message);
     } finally {
@@ -409,6 +485,15 @@ const Pasajeros = ({ operacion, pasajeroId }) => {
               >
                 {pestana === 0 ? `Nuevo ${palabras.singular}` : 'Nuevo grupo'}
               </Button>
+              {pestana === 0 && pasajeros?.length > 1 && !marcados && (
+                <Button
+                  size="small"
+                  startIcon={<ChecklistIcon />}
+                  onClick={() => setMarcados(new Set())}
+                >
+                  Elegir varios
+                </Button>
+              )}
               <Button size="small" startIcon={<DownloadIcon />} onClick={descargarPlantilla}>
                 Plantilla Excel
               </Button>
@@ -453,6 +538,18 @@ const Pasajeros = ({ operacion, pasajeroId }) => {
           {aviso && (
             <Alert severity="success" onClose={() => setAviso('')} sx={{ mb: 1 }}>
               {aviso}
+            </Alert>
+          )}
+          {pendientes.length > 0 && (
+            <Alert severity="warning" sx={{ mb: 1 }} onClose={() => setPendientes([])}>
+              {pendientes.length === 1 ? 'A 1 no' : `A ${pendientes.length} no`} se le cambió el
+              bus:
+              {pendientes.slice(0, 20).map((x, i) => (
+                <div key={i}>
+                  {x.nombre}: {x.motivo}
+                </div>
+              ))}
+              {pendientes.length > 20 && <div>… y {pendientes.length - 20} más.</div>}
             </Alert>
           )}
           {erroresImport.length > 0 && (
@@ -512,6 +609,24 @@ const Pasajeros = ({ operacion, pasajeroId }) => {
                   sx={{ mb: 1 }}
                 />
               )}
+              {marcados && (
+                <VariosPasajeros
+                  elegidos={pasajeros.filter((p) => marcados.has(p.id))}
+                  filtrados={filtrados}
+                  palabras={palabras}
+                  grupos={grupos}
+                  opciones={opciones}
+                  confirmar={confirmar}
+                  onElegir={(lista) => setMarcados(new Set(lista.map((p) => p.id)))}
+                  onCerrar={() => setMarcados(null)}
+                  onListo={async (texto, faltan) => {
+                    setAviso(texto);
+                    setPendientes(faltan);
+                    setMarcados(new Set());
+                    await cargar();
+                  }}
+                />
+              )}
               {pasajeros.length === 0 ? (
                 <Alert severity="info">
                   Todavía no hay {palabras.plural.toLowerCase()}. Cargalos uno por uno o con la
@@ -541,9 +656,26 @@ const Pasajeros = ({ operacion, pasajeroId }) => {
                       }
                     >
                       <ListItemButton
-                        onClick={() => navigate(`/transporte/pasajeros/${p.id}`)}
+                        onClick={() => {
+                          if (!marcados) {
+                            navigate(`/transporte/pasajeros/${p.id}`);
+                            return;
+                          }
+                          const nuevos = new Set(marcados);
+                          if (!nuevos.delete(p.id)) nuevos.add(p.id);
+                          setMarcados(nuevos);
+                        }}
                         sx={{ gap: 1.5, minHeight: 64 }}
                       >
+                        {marcados && (
+                          <Checkbox
+                            edge="start"
+                            tabIndex={-1}
+                            disableRipple
+                            checked={marcados.has(p.id)}
+                            slotProps={{ input: { 'aria-label': `Elegir a ${p.nombre}` } }}
+                          />
+                        )}
                         <Cara persona={p} lado={40} />
                         <ListItemText
                           primary={

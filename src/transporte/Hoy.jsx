@@ -600,6 +600,7 @@ const Hoy = ({ perfil, primerosPasos }) => {
         paradas={paradas}
         paradaElegida={parada}
         onElegirParada={setParada}
+        paradasDeCerca={!abierto}
         encuadre={encuadre}
         vista={vista}
       >
