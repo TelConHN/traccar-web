@@ -219,6 +219,14 @@ const useStyles = makeStyles()((theme, { desktopPadding }) => ({
     minWidth: 0,
     paddingTop: theme.spacing(0.25),
     overflowWrap: 'anywhere',
+    // «Mostrar dirección» (AddressValue, archivo original de Traccar) es un enlace de una línea:
+    // 16 px de alto para el dedo. Se agranda solo el área que se toca (40 px); el margen negativo
+    // deja el texto exactamente donde estaba.
+    '& a': {
+      display: 'inline-block',
+      padding: '12px 0',
+      margin: '-12px 0',
+    },
   },
   close: {
     width: 44,

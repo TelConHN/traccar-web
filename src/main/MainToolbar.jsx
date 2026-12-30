@@ -96,7 +96,11 @@ const MainToolbar = ({
 
   return (
     <Toolbar ref={toolbarRef} className={classes.toolbar}>
-      <IconButton edge="start" onClick={() => setDevicesOpen(!devicesOpen)}>
+      <IconButton
+        edge="start"
+        onClick={() => setDevicesOpen(!devicesOpen)}
+        aria-label={devicesOpen ? t('mapTitle') : t('deviceTitle')}
+      >
         {devicesOpen ? <MapIcon /> : <DnsIcon />}
       </IconButton>
       <OutlinedInput
@@ -108,7 +112,12 @@ const MainToolbar = ({
         onBlur={() => setDevicesAnchorEl(null)}
         endAdornment={
           <InputAdornment position="end">
-            <IconButton size="small" edge="end" onClick={() => setFilterAnchorEl(inputRef.current)}>
+            <IconButton
+              size="small"
+              edge="end"
+              onClick={() => setFilterAnchorEl(inputRef.current)}
+              aria-label="Filtros"
+            >
               <Badge
                 color="info"
                 variant="dot"
@@ -276,7 +285,12 @@ const MainToolbar = ({
           </FormGroup>
         </div>
       </Popover>
-      <IconButton edge="end" onClick={() => navigate('/settings/device')} disabled={deviceReadonly}>
+      <IconButton
+        edge="end"
+        onClick={() => navigate('/settings/device')}
+        disabled={deviceReadonly}
+        aria-label={t('sharedAdd')}
+      >
         <Tooltip
           open={!deviceReadonly && devicesLoaded && Object.keys(devices).length === 0}
           title={t('deviceRegisterFirst')}

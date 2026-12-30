@@ -245,7 +245,7 @@ const LoginPage = () => {
           </IconButton>
         )}
         {!nativeEnvironment && (
-          <IconButton color="primary" onClick={() => setShowQr(true)}>
+          <IconButton color="primary" onClick={() => setShowQr(true)} aria-label={t('sharedQrCode')}>
             <QrCode2Icon />
           </IconButton>
         )}

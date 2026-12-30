@@ -4,6 +4,7 @@ import { makeStyles } from 'tss-react/mui';
 import { createRoot } from 'react-dom/client';
 import NotificationsIcon from '@mui/icons-material/Notifications';
 import { map } from '../core/MapView';
+import { useTranslation } from '../../common/components/LocalizationProvider';
 
 const useStyles = makeStyles()((theme) => ({
   button: {
@@ -22,6 +23,7 @@ const useStyles = makeStyles()((theme) => ({
 const MapNotification = ({ enabled, onClick }) => {
   const theme = useTheme();
   const { classes, cx } = useStyles();
+  const t = useTranslation();
 
   const onClickRef = useRef(onClick);
   onClickRef.current = onClick;
@@ -53,6 +55,12 @@ const MapNotification = ({ enabled, onClick }) => {
     map.addControl(control, theme.direction === 'rtl' ? 'top-left' : 'top-right');
     return () => map.removeControl(control);
   }, [theme.direction, classes.button, cx]);
+
+  // Nombre del botón (lectores de pantalla). Aparte del control: si se rearmara al cambiar el
+  // idioma, la campana perdería el color de «hay avisos».
+  useEffect(() => {
+    if (buttonRef.current) buttonRef.current.title = t('reportEvents');
+  }, [t]);
 
   useEffect(() => {
     buttonRef.current?.classList.toggle('active', enabled);
