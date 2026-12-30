@@ -304,6 +304,16 @@ const FuelReportPage = () => {
     if (unit === 'L' && item.used < 5) return `≈ ${Number(item.used.toFixed(1))} L`;
     return `≈ ${format(item.used, capacity)}`;
   };
+  // Solo administradores (el servidor no se lo manda al cliente): de dónde salió el gasto de ese día.
+  const calculationText = (item, capacity) => {
+    if (!item.engineTime) return '—';
+    if (!item.estimated)
+      return item.used ? 'Lo midió el sensor' : 'Falta un uso largo para saberlo';
+    const rate = `${hoursText(item.engineTime)} × ${Number(item.rate.toFixed(1))} L por hora = ${usedText(item, capacity)}`;
+    return item.rateHours
+      ? `${rate} (el sensor midió ${Math.round(item.rateLiters)} L en ${hoursText(item.rateHours * 3600000)})`
+      : rate;
+  };
   const loadedText = (loaded, known, capacity) =>
     known || loaded > 0 ? format(loaded, capacity) : 'sin medición';
 
@@ -1316,12 +1326,12 @@ const FuelReportPage = () => {
                       >
                         {showTable
                           ? 'Ocultar lo que marcó el sensor'
-                          : 'Lo que marcó el sensor (solo Telcon)'}
+                          : 'Lo que marcó el sensor y cómo se calculó (solo Telcon)'}
                       </Button>
                     )}
                     {admin && showTable && (
                       <Box sx={{ overflowX: 'auto' }}>
-                        <Table size="small" sx={{ minWidth: 720 }}>
+                        <Table size="small" sx={{ minWidth: 960 }}>
                           <TableHead>
                             <TableRow>
                               {[
@@ -1336,6 +1346,7 @@ const FuelReportPage = () => {
                                 'Último apagado',
                                 'Veces',
                                 'Horas',
+                                'Cómo se calculó',
                               ].map((h) => (
                                 <TableCell key={h} align={h === 'Día' ? 'left' : 'right'}>
                                   {h}
@@ -1391,10 +1402,13 @@ const FuelReportPage = () => {
                                       <TableCell align="right">
                                         {item.ignitionKnown ? hoursText(item.engineTime) : ''}
                                       </TableCell>
+                                      <TableCell align="right">
+                                        {calculationText(item, c)}
+                                      </TableCell>
                                     </>
                                   ) : (
                                     <TableCell
-                                      colSpan={hasAdjusted ? 10 : 9}
+                                      colSpan={hasAdjusted ? 11 : 10}
                                       align="left"
                                       sx={{ color: 'text.secondary' }}
                                     >
