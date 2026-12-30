@@ -19,6 +19,7 @@ import {
 } from '@mui/material';
 import transporteApi from './api';
 import { diasTexto } from './ficha';
+import { PasoDePractica } from '../practica/Practica';
 
 ///   bus: { nombre, turnos: [...] } o null (cerrado)
 const CambiarConductorDialog = ({ bus, conductores, onCerrar, onListo }) => {
@@ -56,13 +57,20 @@ const CambiarConductorDialog = ({ bus, conductores, onCerrar, onListo }) => {
     <Dialog open={Boolean(bus)} onClose={onCerrar} fullWidth maxWidth="xs">
       <DialogTitle>¿Quién maneja {bus?.nombre}?</DialogTitle>
       <DialogContent>
+        <PasoDePractica />
         {conductores.length === 0 && (
           <Alert severity="info">Todavía no hay conductores. Creá el primero y volvé acá.</Alert>
         )}
-        <RadioGroup value={elegido} onChange={(e) => setElegido(e.target.value)}>
+        <RadioGroup
+          data-aprender="elegir-conductor"
+          data-bus={bus?.turnos[0]?.traccarDeviceId}
+          value={elegido}
+          onChange={(e) => setElegido(e.target.value)}
+        >
           {conductores.map((c) => (
             <FormControlLabel
               key={c.id}
+              data-aprender={`conductor-${c.id}`}
               value={String(c.id)}
               control={<Radio />}
               label={c.nombre}
@@ -113,6 +121,7 @@ const CambiarConductorDialog = ({ bus, conductores, onCerrar, onListo }) => {
       <DialogActions>
         <Button onClick={onCerrar}>Cancelar</Button>
         <Button
+          data-aprender="guardar-conductor"
           variant="contained"
           onClick={guardar}
           disabled={guardando || marcados.length === 0 || conductores.length === 0}

@@ -54,6 +54,13 @@ import { pasosRutas } from '../servicios/pasosTour';
 import Espera from '../servicios/Espera';
 import { conTeclado } from '../servicios/teclado';
 import { Cara, Silueta, siluetaDe } from '../servicios/panel';
+import {
+  FranjaPractica,
+  FueraDePractica,
+  InvitacionAprender,
+  useAprender,
+  usePaginaDePractica,
+} from '../practica/Practica';
 
 const useStyles = makeStyles()((theme) => ({
   // `minHeight: 0` no es decorativo: un elemento flex nunca se encoge por debajo de su
@@ -183,7 +190,7 @@ const PARA_QUE = {
   },
 };
 
-const RutasPage = () => {
+const Rutas = ({ practica }) => {
   const [confirmar, dialogoConfirmar] = useConfirmar();
   const { classes } = useStyles();
   // Por debajo de esto, la tabla de rutas ya no cabe al lado del menú: se usan las tarjetas.
@@ -193,8 +200,9 @@ const RutasPage = () => {
   // Un administrador trabaja para un cliente o mira todos (ver servicios/clienteAdmin.js). Mirando
   // todos, puede ver las rutas pero no crear: lo que armara no sería de ningún cliente.
   const clienteElegido = useClienteAdmin();
-  const clienteId = admin ? (clienteElegido?.id ?? null) : null;
-  const viendoTodos = admin && !clienteId;
+  const clienteId = admin && !practica ? (clienteElegido?.id ?? null) : null;
+  const viendoTodos = admin && !clienteId && !practica;
+  const aprender = useAprender('rutas');
   const { id, conductorId } = useParams();
   const { pathname } = useLocation();
 
@@ -489,7 +497,8 @@ const RutasPage = () => {
             {j.conductorUserId ? 'Enviar al conductor' : 'Activar'}
           </Button>
         )}
-        {j.estado !== 'borrador' && (
+        {/* Es la pantalla del conductor, otra página: ahí no hay práctica. */}
+        {j.estado !== 'borrador' && !practica && (
           <Button size="small" onClick={() => navigate(`/mi-ruta?jornada=${j.id}`)}>
             Seguir
           </Button>
@@ -498,7 +507,7 @@ const RutasPage = () => {
           ya no hay nada que recalcular. */}
         {j.estado === 'despachada' && (
           <Tooltip title="Agregar paradas recalculando desde donde está el vehículo">
-            <Button size="small" onClick={() => setEnCamino(j)}>
+            <Button data-aprender="mas-paradas" size="small" onClick={() => setEnCamino(j)}>
               + Paradas
             </Button>
           </Tooltip>
@@ -649,6 +658,7 @@ const RutasPage = () => {
     <>
       <Tooltip title="Cargarla para asignarle vehículo, conductor y fecha">
         <Button
+          data-aprender="usar-guardada"
           size="small"
           onClick={() => {
             setPrecarga({ nombre: pl.nombre, puntoIds: pl.puntos.map((x) => x.id) });
@@ -749,13 +759,18 @@ const RutasPage = () => {
   // elegir el cliente primero. Rutas cargadas y Avisos sí se pueden mirar sin elegir.
   const requiereCliente = viendoTodos && [0, 1, 3].includes(seccion);
   // Introducción guiada: sola la primera vez que alguien que planifica entra a Rutas.
-  const tour = useTour('rutas', Boolean(perfil?.planifica && !requiereCliente));
+  const tour = useTour('rutas', Boolean(perfil?.planifica && !requiereCliente && !practica));
   const puertas = useSeccionesRutas(plantillas.length);
   // Lo que se hace desde el «+». Mirando todos los clientes no se crea nada: no sería de ninguno.
   const tareas =
     perfil?.planifica && !viendoTodos
       ? [
-          { dibujo: 'entrega', titulo: 'Mandar una ruta', onClick: () => irA(1) },
+          {
+            dibujo: 'entrega',
+            titulo: 'Mandar una ruta',
+            onClick: () => irA(1),
+            marca: 'mandar-ruta',
+          },
           plantillas.length > 0 && {
             dibujo: 'repetir',
             titulo: 'Repetir una ruta',
@@ -782,7 +797,12 @@ const RutasPage = () => {
   // sin tener que adivinar a dónde lleva el botón de atrás.
   if (id) {
     return (
-      <LayoutServicio servicio="rutas" puertas={puertas} tareas={tareas}>
+      <LayoutServicio
+        servicio="rutas"
+        puertas={puertas}
+        tareas={tareas}
+        franja={practica && <FranjaPractica />}
+      >
         <div className={classes.cuerpo}>
           <JornadaMapa jornadaId={id} />
         </div>
@@ -796,8 +816,10 @@ const RutasPage = () => {
       puertas={puertas}
       tareas={tareas}
       demo={perfil?.demo}
-      onIntroduccion={perfil?.planifica && !requiereCliente ? tour.abrir : null}
-      selector={admin && <SelectorCliente servicio="rutas" cliente={clienteElegido} />}
+      onIntroduccion={perfil?.planifica && !requiereCliente && !practica ? tour.abrir : null}
+      onAprender={admin && !practica ? aprender : null}
+      franja={practica && <FranjaPractica />}
+      selector={admin && !practica && <SelectorCliente servicio="rutas" cliente={clienteElegido} />}
     >
       <TourGuiado
         abierto={tour.abierto}
@@ -820,13 +842,16 @@ const RutasPage = () => {
           «escribinos», le sirve saber dónde se activa. */}
       {sinServicio &&
         (admin ? (
-          <Alert severity="info" sx={{ m: 2 }}>
-            {clienteId
-              ? `${clienteElegido.nombre} no tiene Rutas activado en ningún vehículo.`
-              : 'Ningún vehículo tiene Rutas activado todavía.'}{' '}
-            Se activa desde el panel admin, agregando el plan «Rutas» al contrato del cliente: el
-            servicio se enciende solo en los vehículos de ese contrato.
-          </Alert>
+          <>
+            <Alert severity="info" sx={{ m: 2 }}>
+              {clienteId
+                ? `${clienteElegido.nombre} no tiene Rutas activado en ningún vehículo.`
+                : 'Ningún vehículo tiene Rutas activado todavía.'}{' '}
+              Se activa desde el panel admin, agregando el plan «Rutas» al contrato del cliente: el
+              servicio se enciende solo en los vehículos de ese contrato.
+            </Alert>
+            <InvitacionAprender servicio="rutas" />
+          </>
         ) : (
           <Alert severity="info" sx={{ m: 2 }}>
             Ninguno de tus vehículos tiene contratado el servicio de Rutas. Escribinos para
@@ -835,10 +860,13 @@ const RutasPage = () => {
         ))}
 
       {requiereCliente && !sinServicio && (
-        <Alert severity="info" sx={{ m: 2 }}>
-          Elegí un cliente arriba para ver sus rutas guardadas, planificar o administrar a su gente.
-          Lo que armes queda a nombre de ese cliente y él lo ve como suyo.
-        </Alert>
+        <>
+          <Alert severity="info" sx={{ m: 2 }}>
+            Elegí un cliente arriba para ver sus rutas guardadas, planificar o administrar a su
+            gente. Lo que armes queda a nombre de ese cliente y él lo ve como suyo.
+          </Alert>
+          <InvitacionAprender servicio="rutas" />
+        </>
       )}
 
       {perfil?.planifica && !requiereCliente && (
@@ -978,9 +1006,13 @@ const RutasPage = () => {
             />
           )}
 
-          {seccion === 4 && <Avisos />}
+          {practica && (seccion === 4 || conductorId) && <FueraDePractica servicio="rutas" />}
 
-          {seccion === 3 && conductorId && <ConductorFicha conductorId={Number(conductorId)} />}
+          {seccion === 4 && !practica && <Avisos />}
+
+          {seccion === 3 && conductorId && !practica && (
+            <ConductorFicha conductorId={Number(conductorId)} />
+          )}
 
           {seccion === 3 && !conductorId && (
             <>
@@ -996,6 +1028,7 @@ const RutasPage = () => {
                 <span />
                 {perfil?.gestionaUsuarios && (
                   <Button
+                    data-aprender="agregar-usuario"
                     variant="contained"
                     size="small"
                     startIcon={<PersonAddIcon />}
@@ -1354,6 +1387,11 @@ const RutasPage = () => {
       {dialogoConfirmar}
     </LayoutServicio>
   );
+};
+
+const RutasPage = () => {
+  const { practica, clave } = usePaginaDePractica('rutas');
+  return <Rutas key={clave} practica={practica} />;
 };
 
 export default RutasPage;

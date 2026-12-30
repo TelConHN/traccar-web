@@ -101,13 +101,19 @@ const EnviarEnlaces = ({ contactos, enlaces, palabras, onEnviar, onCambiar, onCo
               <Estado tono={est.tono} texto={est.texto} />
               {f.enlace?.vigente ? (
                 <Stack direction="row" spacing={0.5}>
-                  <Button onClick={() => onCambiar(f.enlace, f)}>Mandar otro</Button>
+                  <Button
+                    data-aprender={`mandar-otro-${f.id}`}
+                    onClick={() => onCambiar(f.enlace, f)}
+                  >
+                    Mandar otro
+                  </Button>
                   <Button color="error" onClick={() => onCortar(f.enlace)}>
                     Cortar
                   </Button>
                 </Stack>
               ) : (
                 <Button
+                  data-aprender="enviar-enlace"
                   variant="outlined"
                   startIcon={<WhatsAppIcon />}
                   onClick={() => onEnviar([f])}

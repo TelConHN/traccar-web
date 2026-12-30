@@ -94,6 +94,7 @@ const BotonMas = ({ onClick }) => (
     onClick={onClick}
     aria-label="¿Qué necesitás? Agregar o cambiar algo"
     data-tour="mas"
+    data-aprender="mas"
     sx={{
       width: 52,
       height: 52,
@@ -169,6 +170,8 @@ const Servicios = ({ servicio }) => {
 ///   puertas: [{ titulo, ruta, icono, elegida, pendientes }]
 ///   ajustes: { ruta, elegida } o null · tareas: lo del «+», o null si no puede cambiar nada
 ///   selector: la barra del administrador para elegir cliente
+///   onAprender: abrir la práctica, solo para administradores · franja: la de la práctica, siempre a
+///   la vista: va fuera de lo que se desplaza
 const LayoutServicio = ({
   servicio,
   puertas,
@@ -177,6 +180,8 @@ const LayoutServicio = ({
   demo,
   onIntroduccion,
   selector,
+  onAprender,
+  franja,
   children,
 }) => {
   const telefono = useMediaQuery((theme) => theme.breakpoints.down('md'));
@@ -185,6 +190,7 @@ const LayoutServicio = ({
 
   const conTareas = Boolean(tareas?.length);
   const ayudas = [
+    onAprender && { texto: 'Aprender', onClick: onAprender },
     { texto: '¿Rutas o Transporte?', onClick: () => setCual(true) },
     onIntroduccion && { texto: 'Ver introducción', onClick: onIntroduccion },
   ].filter(Boolean);
@@ -292,6 +298,7 @@ const LayoutServicio = ({
               </Box>
             )}
           </Box>
+          {franja}
 
           <Box
             sx={{

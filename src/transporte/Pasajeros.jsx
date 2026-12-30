@@ -54,6 +54,7 @@ import Espera from '../servicios/Espera';
 import { usePorPartes } from '../servicios/PorPartes';
 import { Cara } from '../servicios/panel';
 import VariosPasajeros from './VariosPasajeros';
+import { PasoDePractica } from '../practica/Practica';
 
 /// De a cuántas filas se le mandan al servidor.
 const FILAS_POR_TANDA = 1500;
@@ -475,6 +476,7 @@ const Pasajeros = ({ operacion, pasajeroId }) => {
               sx={{ flexWrap: 'wrap', alignItems: 'center' }}
             >
               <Button
+                data-aprender={pestana === 0 ? 'boton-nuevo-pasajero' : undefined}
                 variant={manda ? 'outlined' : 'contained'}
                 startIcon={<AddIcon />}
                 onClick={
@@ -656,6 +658,7 @@ const Pasajeros = ({ operacion, pasajeroId }) => {
                       }
                     >
                       <ListItemButton
+                        data-aprender={`persona-${p.id}`}
                         onClick={() => {
                           if (!marcados) {
                             navigate(`/transporte/pasajeros/${p.id}`);
@@ -784,7 +787,9 @@ const Pasajeros = ({ operacion, pasajeroId }) => {
         <DialogContent>
           {dialogo && (
             <Stack spacing={2} sx={{ mt: 1 }}>
+              <PasoDePractica />
               <TextField
+                data-aprender="nombre-pasajero"
                 size="small"
                 label="Nombre"
                 autoFocus
@@ -1035,6 +1040,7 @@ const Pasajeros = ({ operacion, pasajeroId }) => {
           )}
           <Button onClick={() => setDialogo(null)}>Cancelar</Button>
           <Button
+            data-aprender="guardar-pasajero"
             variant="contained"
             disabled={guardando || !dialogo?.nombre.trim() || faltaParada}
             onClick={guardar}

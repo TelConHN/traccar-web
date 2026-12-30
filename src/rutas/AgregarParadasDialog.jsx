@@ -33,6 +33,7 @@ import {
 } from '@mui/material';
 import SearchIcon from '@mui/icons-material/Search';
 import rutasApi from './api';
+import { PasoDePractica } from '../practica/Practica';
 
 const hora = (iso) =>
   iso ? new Date(iso).toLocaleTimeString('es-HN', { hour: '2-digit', minute: '2-digit' }) : '—';
@@ -109,6 +110,7 @@ const AgregarParadasDialog = ({ open, jornada, puntos, onClose, onAplicado }) =>
       <DialogTitle>Agregar paradas a una ruta en camino</DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2}>
+          <PasoDePractica />
           {error && (
             <Alert severity="error" onClose={() => setError('')}>
               {error}
@@ -141,7 +143,13 @@ const AgregarParadasDialog = ({ open, jornada, puntos, onClose, onAplicado }) =>
             }}
           />
 
-          <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
+          <Stack
+            data-aprender="puntos-extra"
+            data-elegidos={elegidos.length}
+            direction="row"
+            spacing={1}
+            sx={{ flexWrap: 'wrap', gap: 1 }}
+          >
             {disponibles.map((p) => (
               <Chip
                 key={p.id}
@@ -209,7 +217,7 @@ const AgregarParadasDialog = ({ open, jornada, puntos, onClose, onAplicado }) =>
 
           {plan && (
             <>
-              <Paper variant="outlined" sx={{ p: 1.5 }}>
+              <Paper data-aprender="plan-extra" variant="outlined" sx={{ p: 1.5 }}>
                 <Typography
                   variant="overline"
                   sx={{
@@ -318,10 +326,19 @@ const AgregarParadasDialog = ({ open, jornada, puntos, onClose, onAplicado }) =>
         <Button onClick={onClose} disabled={ocupado}>
           Cancelar
         </Button>
-        <Button onClick={calcular} disabled={calculando || ocupado || elegidos.length === 0}>
+        <Button
+          data-aprender="calcular-extra"
+          onClick={calcular}
+          disabled={calculando || ocupado || elegidos.length === 0}
+        >
           {plan ? 'Recalcular' : 'Calcular ruta'}
         </Button>
-        <Button variant="contained" onClick={aplicar} disabled={!plan || ocupado}>
+        <Button
+          data-aprender="mandar-extra"
+          variant="contained"
+          onClick={aplicar}
+          disabled={!plan || ocupado}
+        >
           Mandársela al conductor
         </Button>
       </DialogActions>

@@ -40,6 +40,7 @@ import { useGuia } from './GuiaPasos';
 import transporteApi from './api';
 import { diasTexto } from './ficha';
 import Espera from '../servicios/Espera';
+import { PasoDePractica } from '../practica/Practica';
 
 const DIAS = [
   [1, 'L'],
@@ -243,6 +244,7 @@ const Turnos = ({ perfil }) => {
         </div>
         {puedeEditar && (
           <Button
+            data-aprender="boton-nuevo-horario"
             variant={turnos?.length || manda ? 'outlined' : 'contained'}
             startIcon={<AddIcon />}
             onClick={abrirNuevo}
@@ -334,6 +336,7 @@ const Turnos = ({ perfil }) => {
         <DialogContent>
           {dialogo && (
             <Stack spacing={2} sx={{ mt: 1 }}>
+              <PasoDePractica />
               <TextField
                 select
                 size="small"
@@ -364,6 +367,7 @@ const Turnos = ({ perfil }) => {
                 </TextField>
                 {conductores.length > 0 && (
                   <TextField
+                    data-aprender="conductor-horario"
                     select
                     fullWidth
                     size="small"
@@ -406,6 +410,7 @@ const Turnos = ({ perfil }) => {
               </div>
               <Stack direction="row" spacing={2}>
                 <TextField
+                  data-aprender="hora-sale"
                   type="time"
                   fullWidth
                   size="small"
@@ -415,6 +420,7 @@ const Turnos = ({ perfil }) => {
                   slotProps={{ inputLabel: { shrink: true } }}
                 />
                 <TextField
+                  data-aprender="hora-termina"
                   type="time"
                   fullWidth
                   size="small"
@@ -516,6 +522,7 @@ const Turnos = ({ perfil }) => {
         <DialogActions>
           <Button onClick={() => setDialogo(null)}>Cancelar</Button>
           <Button
+            data-aprender="guardar-horario"
             variant="contained"
             disabled={guardando || !dialogo?.varianteId || !dialogo?.traccarDeviceId}
             onClick={guardar}

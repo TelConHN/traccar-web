@@ -29,6 +29,7 @@ const ElegirBus = ({ valor, opciones, palabras, onCambio, onQuitar }) => {
       <Stack spacing={1.5}>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
           <TextField
+            data-aprender="bus"
             select
             fullWidth
             size="small"
@@ -83,6 +84,7 @@ const ElegirBus = ({ valor, opciones, palabras, onCambio, onQuitar }) => {
               {elegida.conductor ? `lo maneja ${elegida.conductor}` : 'sin conductor todavía'}
             </Typography>
             <TextField
+              data-aprender="parada"
               select
               size="small"
               label="Parada donde sube"

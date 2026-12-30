@@ -125,6 +125,7 @@ export const TarjetaVehiculo = ({
   lineas = [],
   onAbrir,
   acciones,
+  marca,
 }) => (
   <Box
     sx={{
@@ -138,6 +139,7 @@ export const TarjetaVehiculo = ({
     }}
   >
     <ButtonBase
+      data-aprender={marca}
       onClick={onAbrir}
       sx={{ display: 'block', width: '100%', textAlign: 'left', p: 1.75 }}
     >

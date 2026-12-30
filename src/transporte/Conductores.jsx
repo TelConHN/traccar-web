@@ -128,6 +128,7 @@ const Conductores = ({ perfil, conductorId }) => {
                         Lo maneja{' '}
                         {perfil.configura ? (
                           <Link
+                            data-aprender={`maneja-${bus.id}`}
                             component={RouterLink}
                             to={`/transporte/conductores/${t.conductorUserId}`}
                             sx={{ fontWeight: 700 }}
@@ -154,6 +155,7 @@ const Conductores = ({ perfil, conductorId }) => {
             <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', mt: 1.5 }}>
               {perfil.configura && suyos.length > 0 && (
                 <Button
+                  data-aprender={`cambiar-conductor-${bus.id}`}
                   size="small"
                   variant={sinConductor && !manda ? 'contained' : 'outlined'}
                   onClick={() => setCambiando({ nombre: bus.nombre, turnos: suyos })}

@@ -59,6 +59,8 @@ import DiaDelVehiculo from './DiaDelVehiculo';
 import { LineaParadas, PasosAsistente } from './visual';
 import PuntoNuevoEnMapa from './PuntoNuevoEnMapa';
 import { comoBoton } from '../servicios/teclado';
+import { enPractica } from '../practica/estado';
+import { PasoDePractica } from '../practica/Practica';
 
 const useStyles = makeStyles()((theme) => ({
   contenedor: {
@@ -314,6 +316,8 @@ const duracion = (min) => {
 // Si falla devuelve cadena vacía y la persona escribe el nombre. Es un atajo, no un
 // requisito: nunca debe impedir agregar una parada.
 const nombreDelLugar = async (latitud, longitud) => {
+  // Practicando no se le pregunta nada al servidor.
+  if (enPractica()) return '';
   try {
     const r = await fetch(`/api/server/geocode?latitude=${latitud}&longitude=${longitud}`);
     if (!r.ok) return '';
@@ -894,6 +898,11 @@ const PlanificarRuta = ({
   // Sin paradas, el mapa abre donde está el vehículo elegido. Una vez por vehículo: el vehículo
   // se mueve cada pocos segundos, y seguirlo le quitaría el mapa de las manos a quien planifica.
   const hayPosicion = Boolean(posicionVehiculo);
+  // Los vehículos de la práctica no tienen posición: sin esto el mapa abre con el mundo entero y no
+  // hay dónde tocar. Es el centro de las calles de practica/trazos.js.
+  useEffect(() => {
+    if (enPractica()) map.jumpTo({ center: [-87.179, 14.077], zoom: 12 });
+  }, []);
   useEffect(() => {
     if (!posicionVehiculo || elegidos.length) return;
     map.jumpTo({
@@ -989,12 +998,24 @@ const PlanificarRuta = ({
 
   return (
     <div className={classes.contenedor}>
-      <div className={classes.panel} ref={panelRef}>
+      <div
+        className={classes.panel}
+        ref={panelRef}
+        data-aprender="armar-ruta"
+        data-paso={paso}
+        data-paradas={seleccion.length}
+        data-salida={porId[seleccion[0]]?.nombre}
+      >
         <Stack spacing={2}>
           {/* Va en el panel y no en un diálogo: un diálogo tapa el mapa, y es justo el mapa lo que
               hay que mirar —y tocar— para corregir dónde cayó el punto. */}
           {nuevo && (
-            <Paper variant="outlined" className={classes.puntoNuevo} ref={formularioRef}>
+            <Paper
+              variant="outlined"
+              className={classes.puntoNuevo}
+              ref={formularioRef}
+              data-aprender={nuevo.id ? 'editar-punto' : 'punto-nuevo'}
+            >
               <Stack spacing={2}>
                 <div>
                   <Typography variant="subtitle1">
@@ -1032,6 +1053,7 @@ const PlanificarRuta = ({
                   )}
                 </div>
                 <TextField
+                  data-aprender="nombre-punto"
                   label="Nombre"
                   size="small"
                   fullWidth
@@ -1097,8 +1119,11 @@ const PlanificarRuta = ({
                       Quitar
                     </Button>
                   )}
-                  <Button onClick={() => setNuevo(null)}>Cancelar</Button>
+                  <Button data-aprender="cancelar-punto" onClick={() => setNuevo(null)}>
+                    Cancelar
+                  </Button>
                   <Button
+                    data-aprender="guardar-punto"
                     variant="contained"
                     onClick={guardarNuevo}
                     disabled={ocupado || !nuevo.nombre?.trim()}
@@ -1327,6 +1352,7 @@ const PlanificarRuta = ({
               {seleccion.length >= 3 && !resultado && (
                 <Tooltip title="La parada 1 es la salida y no se mueve. Las demás se acomodan por el camino más corto.">
                   <Button
+                    data-aprender="ordenar-ruta"
                     variant="outlined"
                     startIcon={<TrendingDownIcon />}
                     disabled={ordenando || ocupado}
@@ -1337,6 +1363,7 @@ const PlanificarRuta = ({
                 </Tooltip>
               )}
               <Button
+                data-aprender="quitar-todas"
                 onClick={() => {
                   setQuitado({ texto: 'Se quitaron todas las paradas.', seleccion });
                   setSeleccion([]);
@@ -1454,6 +1481,7 @@ const PlanificarRuta = ({
             <>
               <Typography variant="subtitle2">Rutas guardadas</Typography>
               <Stack
+                data-aprender="rutas-guardadas"
                 direction="row"
                 spacing={1}
                 useFlexGap
@@ -1518,6 +1546,7 @@ const PlanificarRuta = ({
                 />
               )}
               <Stack
+                data-aprender="puntos-guardados"
                 direction="row"
                 spacing={1}
                 useFlexGap
@@ -1633,6 +1662,7 @@ const PlanificarRuta = ({
                 Antes era un botón de ancho completo entre los campos: una barra grande que
                 competía con el vehículo y la fecha para algo que se hace una vez al mes. */}
                 <Autocomplete
+                  data-aprender="conductor-ruta"
                   size="small"
                   // Solo conductores: la lista de la cuenta trae también a los encargados, que no
                   // manejan, y el servidor rechaza asignarle una ruta a uno.
@@ -1689,15 +1719,18 @@ const PlanificarRuta = ({
                     }}
                   >
                     <EstadoConductor estado={estadoDe(Number(conductor))} largo />
-                    <Button
-                      size="small"
-                      component="a"
-                      href={`/rutas/usuarios/${conductor}`}
-                      target="_blank"
-                      rel="noopener"
-                    >
-                      Ver su semana
-                    </Button>
+                    {/* Abre otra pestaña, y ahí no hay práctica: buscaría de verdad a ese conductor. */}
+                    {!enPractica() && (
+                      <Button
+                        size="small"
+                        component="a"
+                        href={`/rutas/usuarios/${conductor}`}
+                        target="_blank"
+                        rel="noopener"
+                      >
+                        Ver su semana
+                      </Button>
+                    )}
                   </Stack>
                 )}
                 <TextField
@@ -1907,6 +1940,7 @@ const PlanificarRuta = ({
           {paso === 0 && (
             <>
               <Button
+                data-aprender="siguiente-quien"
                 variant="contained"
                 size="large"
                 disabled={seleccion.length < 2}
@@ -1930,6 +1964,7 @@ const PlanificarRuta = ({
           {paso === 1 && (
             <>
               <Button
+                data-aprender="siguiente-revisar"
                 variant="contained"
                 size="large"
                 disabled={!vehiculo}
@@ -1955,6 +1990,7 @@ const PlanificarRuta = ({
             (resultado ? (
               <>
                 <Button
+                  data-aprender="enviar-ruta"
                   variant="contained"
                   size="large"
                   onClick={() => despachar()}
@@ -1974,6 +2010,7 @@ const PlanificarRuta = ({
             ) : (
               <>
                 <Button
+                  data-aprender="enviar-ruta"
                   variant="contained"
                   size="large"
                   disabled={ocupado || seleccion.length < 2 || !vehiculo}
@@ -1990,7 +2027,7 @@ const PlanificarRuta = ({
         </Stack>
       </div>
 
-      <div className={classes.mapa}>
+      <div className={classes.mapa} data-aprender="mapa-ruta">
         <MapView>
           <MapRouteCoordinates name="Ruta" coordinates={trazo} />
           <MapMarkers markers={marcadores} showTitles />
@@ -2025,7 +2062,9 @@ const PlanificarRuta = ({
               : 'Guardar esta ruta'}
         </DialogTitle>
         <DialogContent>
+          <PasoDePractica />
           <TextField
+            data-aprender="nombre-guardada"
             label="Nombre"
             size="small"
             fullWidth
@@ -2050,6 +2089,7 @@ const PlanificarRuta = ({
             {ofrecida ? 'Ahora no' : 'Cancelar'}
           </Button>
           <Button
+            data-aprender="guardar-guardada"
             disabled={ocupado || !guardarPlantilla?.trim()}
             onClick={async () => {
               setOcupado(true);

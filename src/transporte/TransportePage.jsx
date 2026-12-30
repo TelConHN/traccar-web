@@ -58,6 +58,13 @@ import { pasosTransporte } from '../servicios/pasosTour';
 import { OPERACIONES, ORDEN_OPERACIONES } from './operaciones';
 import { existeSeccion, puedeVer, seccionDe, seccionesVisibles } from './secciones';
 import Espera from '../servicios/Espera';
+import {
+  FranjaPractica,
+  FueraDePractica,
+  InvitacionAprender,
+  useAprender,
+  usePaginaDePractica,
+} from '../practica/Practica';
 
 const ICONO_OPERACION = {
   escolar: <SchoolIcon />,
@@ -353,7 +360,17 @@ const SeccionVacia = ({ seccion }) => (
   </Stack>
 );
 
-const TransportePage = () => {
+/// Lo que ya contesta la empresa de ejemplo de «Aprender» (ver practica/mundo.js).
+const EN_PRACTICA = new Set([
+  'hoy',
+  'recorridos',
+  'horarios',
+  'pasajeros',
+  'conductores',
+  'compartir',
+]);
+
+const Transporte = ({ practica }) => {
   const { pathname } = useLocation();
   // Lo que sigue a la sección en la dirección: `/transporte/recorridos/nueva` o el id de uno.
   const subruta = pathname.split('/')[3] ?? null;
@@ -365,8 +382,9 @@ const TransportePage = () => {
   // Transporte es entero de UNA cuenta —su tipo de operación, sus recorridos, su gente—: un
   // administrador tiene que elegir el cliente antes de ver o configurar nada.
   const clienteElegido = useClienteAdmin();
-  const clienteId = admin ? (clienteElegido?.id ?? null) : null;
-  const requiereCliente = admin && !clienteId;
+  const clienteId = admin && !practica ? (clienteElegido?.id ?? null) : null;
+  const requiereCliente = admin && !clienteId && !practica;
+  const aprender = useAprender('transporte');
   const [perfil, setPerfil] = useState(null);
   const [error, setError] = useState('');
 
@@ -456,16 +474,19 @@ const TransportePage = () => {
   // elegido (antes solo hay una pregunta, no hay nada que recorrer).
   const tour = useTour(
     'transporte',
-    Boolean(perfil && operacion && !sinServicio && !requiereCliente),
+    Boolean(perfil && operacion && !sinServicio && !requiereCliente && !practica),
   );
 
   let contenido = null;
   if (perfil && !sinServicio && requiereCliente) {
     contenido = (
-      <Alert severity="info" sx={{ m: 2 }}>
-        Elegí un cliente arriba para ver o configurar su Transporte. Lo que configures queda a
-        nombre de ese cliente y él lo ve como suyo.
-      </Alert>
+      <>
+        <Alert severity="info" sx={{ m: 2 }}>
+          Elegí un cliente arriba para ver o configurar su Transporte. Lo que configures queda a
+          nombre de ese cliente y él lo ve como suyo.
+        </Alert>
+        <InvitacionAprender servicio="transporte" />
+      </>
     );
   } else if (perfil && !sinServicio) {
     if (!operacion) {
@@ -475,6 +496,8 @@ const TransportePage = () => {
       ) : (
         <FaltaElTipo />
       );
+    } else if (practica && !viajeId && !EN_PRACTICA.has(pedida.clave)) {
+      contenido = <FueraDePractica servicio="transporte" />;
     } else if (viajeId) {
       contenido = <ViajeDetalle key={viajeId} viajeId={viajeId} puedeEditar={perfil.configura} />;
     } else if (pedida.clave === 'hoy') {
@@ -595,8 +618,14 @@ const TransportePage = () => {
       ajustes={ajustes}
       tareas={tareas}
       demo={perfil?.demo}
-      onIntroduccion={perfil && operacion && !sinServicio && !requiereCliente ? tour.abrir : null}
-      selector={admin && <SelectorCliente servicio="transporte" cliente={clienteElegido} />}
+      onIntroduccion={
+        perfil && operacion && !sinServicio && !requiereCliente && !practica ? tour.abrir : null
+      }
+      onAprender={admin && !practica ? aprender : null}
+      franja={practica && <FranjaPractica />}
+      selector={
+        admin && !practica && <SelectorCliente servicio="transporte" cliente={clienteElegido} />
+      }
     >
       <TourGuiado
         abierto={tour.abierto}
@@ -613,13 +642,16 @@ const TransportePage = () => {
           «escribinos», le sirve saber dónde se activa. */}
       {sinServicio &&
         (admin ? (
-          <Alert severity="info" sx={{ m: 2 }}>
-            {clienteId
-              ? `${clienteElegido.nombre} no tiene Transporte activado en ningún vehículo.`
-              : 'Ningún vehículo tiene Transporte activado todavía.'}{' '}
-            Se activa desde el panel admin, agregando el plan «Transporte» al contrato del cliente:
-            el servicio se enciende solo en los vehículos de ese contrato.
-          </Alert>
+          <>
+            <Alert severity="info" sx={{ m: 2 }}>
+              {clienteId
+                ? `${clienteElegido.nombre} no tiene Transporte activado en ningún vehículo.`
+                : 'Ningún vehículo tiene Transporte activado todavía.'}{' '}
+              Se activa desde el panel admin, agregando el plan «Transporte» al contrato del
+              cliente: el servicio se enciende solo en los vehículos de ese contrato.
+            </Alert>
+            <InvitacionAprender servicio="transporte" />
+          </>
         ) : (
           <Alert severity="info" sx={{ m: 2 }}>
             Ninguno de tus vehículos tiene contratado el servicio de Transporte. Escribinos para
@@ -653,6 +685,11 @@ const TransportePage = () => {
       </Box>
     </LayoutServicio>
   );
+};
+
+const TransportePage = () => {
+  const { practica, clave } = usePaginaDePractica('transporte');
+  return <Transporte key={clave} practica={practica} />;
 };
 
 export default TransportePage;

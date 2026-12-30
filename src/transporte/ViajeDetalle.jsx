@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { makeStyles } from 'tss-react/mui';
-import { Alert, Button, Chip, IconButton, Link, Stack, Typography } from '@mui/material';
+import { Alert, Box, Button, Chip, IconButton, Link, Stack, Typography } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import MapView from '../map/core/MapView';
 import MapCamera from '../map/MapCamera';
@@ -271,7 +271,12 @@ const ViajeDetalle = ({ viajeId, puedeEditar }) => {
               elegida={elegida}
               onElegir={elegir}
             />
-            <LineaParadas items={items} elegida={elegida} onElegir={elegir} />
+            <Box
+              data-aprender="paradas-viaje"
+              data-elegida={items.find((it) => it.clave === elegida)?.titulo}
+            >
+              <LineaParadas items={items} elegida={elegida} onElegir={elegir} />
+            </Box>
 
             <Typography variant="subtitle2">Desvíos · {viaje.desvios.length}</Typography>
             {viaje.desvios.length === 0 && (

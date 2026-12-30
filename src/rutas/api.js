@@ -3,6 +3,7 @@
 // Vive detrás del mismo dominio que Traccar, así que la cookie de sesión viaja sola: no hay
 // token que guardar ni login aparte. Nginx manda /api/rutas/ al servicio.
 import { cabeceraClienteAdmin } from '../servicios/clienteAdmin';
+import { enPractica, responder } from '../practica/estado';
 
 const BASE = '/api/rutas';
 
@@ -12,6 +13,8 @@ const BASE = '/api/rutas';
 // Cada petición lleva el cliente que eligió un administrador, si eligió uno. El servidor la ignora
 // si quien pide no es administrador (ver servicios/clienteAdmin.js).
 const pedir = async (ruta, opciones = {}) => {
+  // Transporte también pide cosas de Rutas (los conductores): practicando, tampoco salen a la red.
+  if (enPractica()) return responder('rutas', ruta, opciones);
   let respuesta;
   try {
     respuesta = await fetch(`${BASE}${ruta}`, {

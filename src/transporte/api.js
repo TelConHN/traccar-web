@@ -4,6 +4,7 @@
 // Rutas (/api/rutas/transporte): la cookie de sesión de Traccar viaja sola y Nginx no necesita un
 // bloque nuevo.
 import { cabeceraClienteAdmin } from '../servicios/clienteAdmin';
+import { enPractica, responder } from '../practica/estado';
 
 const BASE = '/api/rutas/transporte';
 
@@ -13,6 +14,12 @@ const BASE = '/api/rutas/transporte';
 // Cada petición lleva el cliente que eligió un administrador, si eligió uno (ver
 // servicios/clienteAdmin.js).
 const pedir = async (ruta, opciones = {}) => {
+  // Practicando («Aprender») no sale nada a la red.
+  if (enPractica()) {
+    const contestado = await responder('transporte', ruta, opciones);
+    if (opciones.method) window.dispatchEvent(new Event('transporte:cambio'));
+    return contestado;
+  }
   let respuesta;
   try {
     respuesta = await fetch(`${BASE}${ruta}`, {

@@ -38,6 +38,7 @@ import rutasApi from './api';
 import ParadasEnMapa from './ParadasEnMapa';
 import { Estado, LineaParadas, Tira, estadoParada, MARGEN_MAPA } from './visual';
 import { exportarExcel, exportarCsv, exportarKml } from './exportar';
+import { enPractica } from '../practica/estado';
 
 // Cómo se supo que llegó, dicho para el encargado.
 const LLEGADA_POR = {
@@ -255,6 +256,11 @@ const JornadaMapa = ({ jornadaId }) => {
     latitud: p.punto.latitud,
     longitud: p.punto.longitud,
   }));
+  // Para «Aprender»: cuál se tocó.
+  const marca = {
+    'data-aprender': 'paradas-ruta',
+    'data-elegida': paradasMapa.find((p) => p.clave === elegida)?.nombre,
+  };
   // Con memoria: un arreglo nuevo en cada dibujo volvería a encuadrar el mapa solo.
   const encuadre = useMemo(
     () =>
@@ -371,9 +377,12 @@ const JornadaMapa = ({ jornadaId }) => {
                 {cumplimiento.atrasoMaximoMinutos > 0 &&
                   ` · máximo ${cumplimiento.atrasoMaximoMinutos} min`}
               </Typography>
-              <Button size="small" onClick={(e) => setMenuExportar(e.currentTarget)}>
-                Exportar
-              </Button>
+              {/* Practicando no: saldría un archivo con entregas inventadas que parece de verdad. */}
+              {!enPractica() && (
+                <Button size="small" onClick={(e) => setMenuExportar(e.currentTarget)}>
+                  Exportar
+                </Button>
+              )}
               <Menu
                 anchorEl={menuExportar}
                 open={Boolean(menuExportar)}
@@ -419,7 +428,7 @@ const JornadaMapa = ({ jornadaId }) => {
             </Box>
 
             {telefono ? (
-              <Box sx={{ p: 2, pt: 0 }}>
+              <Box {...marca} sx={{ p: 2, pt: 0 }}>
                 <LineaParadas
                   elegida={elegida}
                   onElegir={elegir}
@@ -446,7 +455,7 @@ const JornadaMapa = ({ jornadaId }) => {
                 />
               </Box>
             ) : (
-              <Table size="small">
+              <Table {...marca} size="small">
                 <TableHead>
                   <TableRow>
                     <TableCell>#</TableCell>

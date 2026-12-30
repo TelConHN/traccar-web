@@ -14,6 +14,7 @@ import { map } from '../map/core/MapView';
 import { toMapCoordinates } from '../map/core/mapUtil';
 import { useEffectAsync } from '../reactHelper';
 import { AMARILLO, OSCURO, camino } from './visual';
+import { enPractica } from '../practica/estado';
 
 const ACERCAMIENTO = 16;
 
@@ -72,6 +73,11 @@ const Ficha = ({ parada, onCerrar }) => {
   const [direccion, setDireccion] = useState(null);
 
   useEffectAsync(async () => {
+    // Practicando no se le pregunta nada al servidor.
+    if (enPractica()) {
+      setDireccion('');
+      return;
+    }
     try {
       const r = await fetch(
         `/api/server/geocode?latitude=${parada.latitud}&longitude=${parada.longitud}`,

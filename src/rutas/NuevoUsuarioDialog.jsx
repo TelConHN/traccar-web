@@ -19,6 +19,7 @@ import {
   Alert,
 } from '@mui/material';
 import rutasApi from './api';
+import { PasoDePractica } from '../practica/Practica';
 
 // El horario por defecto es el de una jornada normal en Honduras. Se puede borrar: sin
 // horario, el planificador no avisa nada — es un dato opcional, no una obligación nueva.
@@ -112,6 +113,7 @@ const NuevoUsuarioDialog = ({ open, onClose, onCreado, usuario }) => {
       <DialogTitle>{editando ? 'Editar usuario' : 'Usuario nuevo'}</DialogTitle>
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
+          <PasoDePractica />
           {error && <Alert severity="error">{error}</Alert>}
           <ToggleButtonGroup
             exclusive
@@ -134,6 +136,7 @@ const NuevoUsuarioDialog = ({ open, onClose, onCreado, usuario }) => {
               : 'Entra desde su teléfono y ve solo la ruta que le asignes, con sus paradas y sus entregas.'}
           </Typography>
           <TextField
+            data-aprender="nombre-usuario"
             label="Nombre"
             size="small"
             fullWidth
@@ -142,6 +145,7 @@ const NuevoUsuarioDialog = ({ open, onClose, onCreado, usuario }) => {
             onChange={(e) => setForm({ ...form, nombre: e.target.value })}
           />
           <TextField
+            data-aprender="correo-usuario"
             label="Correo con el que entra"
             size="small"
             fullWidth
@@ -200,6 +204,7 @@ const NuevoUsuarioDialog = ({ open, onClose, onCreado, usuario }) => {
             helperText="El impreso en la tarjeta o el que muestra el lector. Si no tiene tarjeta, dejalo vacío: vale lo que se le asigne."
           />
           <TextField
+            data-aprender="contrasena-usuario"
             label="Contraseña"
             size="small"
             fullWidth
@@ -215,7 +220,7 @@ const NuevoUsuarioDialog = ({ open, onClose, onCreado, usuario }) => {
       </DialogContent>
       <DialogActions>
         <Button onClick={cerrar}>Cancelar</Button>
-        <Button variant="contained" disabled={!listo} onClick={crear}>
+        <Button data-aprender="crear-usuario" variant="contained" disabled={!listo} onClick={crear}>
           {editando ? 'Guardar' : 'Crear'}
         </Button>
       </DialogActions>

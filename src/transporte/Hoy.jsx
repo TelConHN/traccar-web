@@ -305,6 +305,7 @@ const DetalleBus = ({ v, problema, configura, parada, onParada, onVolver, onCond
           </Button>
         )}
         <Button
+          data-aprender="ver-viaje"
           size="large"
           variant={problema && problema !== 'conductor' ? 'contained' : 'text'}
           onClick={() => navigate(`/transporte/viajes/${v.id}`)}
@@ -472,6 +473,7 @@ const Hoy = ({ perfil, primerosPasos }) => {
     return (
       <TarjetaVehiculo
         key={v.id}
+        marca="bus-de-hoy"
         tipo="bus"
         nombre={v.vehiculo}
         tono={problema ? 'atencion' : v.estado === 'programado' ? 'gris' : 'ok'}

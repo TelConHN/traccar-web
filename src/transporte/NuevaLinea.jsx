@@ -443,7 +443,7 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
 
   return (
     <div className={cx(classes.contenedor, !mapaEnUso && classes.sinMapa)}>
-      <div className={classes.panel}>
+      <div className={classes.panel} data-aprender="nuevo-recorrido" data-paso={paso}>
         <Typography
           variant="h6"
           component="h1"
@@ -561,7 +561,7 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
                   </Alert>
                 )}
                 {viajes && viajes.length > 0 && (
-                  <List dense disablePadding>
+                  <List dense disablePadding data-aprender="viajes">
                     {viajes.map((v, i) => (
                       <ListItemButton
                         key={v.inicio}
@@ -595,6 +595,7 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
                   />
                 )}
                 <Button
+                  data-aprender="continuar-viaje"
                   variant="contained"
                   disabled={viajeElegido === null || trabajando}
                   onClick={ajustarViaje}
@@ -696,6 +697,7 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
         {paso === 1 && activa && !corrigiendo && (
           <Stack spacing={2}>
             <TextField
+              data-aprender="nombre-recorrido"
               label="Nombre del recorrido"
               size="small"
               required
@@ -769,6 +771,7 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
             <Stack direction="row" spacing={1}>
               <Button onClick={() => setPaso(0)}>Atrás</Button>
               <Button
+                data-aprender="proponer-paradas"
                 variant="contained"
                 disabled={!nombre.trim() || trabajando}
                 onClick={proponer}
@@ -810,7 +813,7 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
                 No se detectó ninguna detención. Tocá la línea para marcar las paradas.
               </Alert>
             )}
-            <List dense disablePadding>
+            <List dense disablePadding data-aprender="paradas">
               {activa.paradas.map((p, i) => (
                 <ListItem
                   key={`${p.latitud}-${p.longitud}`}
@@ -856,6 +859,7 @@ const NuevaLinea = ({ vehiculos, operacion }) => {
             <Stack direction="row" spacing={1}>
               <Button onClick={() => setPaso(1)}>Atrás</Button>
               <Button
+                data-aprender="guardar-recorrido"
                 variant="contained"
                 disabled={trabajando || variantes.some((v) => v.paradas.length === 0)}
                 onClick={guardar}

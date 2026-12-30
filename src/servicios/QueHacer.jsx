@@ -15,8 +15,9 @@ import {
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import { DibujoTarea } from './dibujos';
+import { PasoDePractica } from '../practica/Practica';
 
-///   tareas: [{ dibujo, titulo, onClick }] · ayudas: [{ texto, onClick }]
+///   tareas: [{ dibujo, titulo, onClick, marca }] · ayudas: [{ texto, onClick }]
 const QueHacer = ({ abierto, onCerrar, tareas, ayudas }) => {
   const telefono = useMediaQuery((theme) => theme.breakpoints.down('md'));
   const luego = (accion) => () => {
@@ -33,10 +34,12 @@ const QueHacer = ({ abierto, onCerrar, tareas, ayudas }) => {
           <CloseIcon />
         </IconButton>
       </Box>
+      <PasoDePractica />
       <Box
         sx={{
           display: 'grid',
           gap: 1.5,
+          '[role=status] + &': { mt: 1.5 },
           gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
           '@media (orientation: landscape) and (max-height: 500px)': {
             gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
@@ -46,6 +49,7 @@ const QueHacer = ({ abierto, onCerrar, tareas, ayudas }) => {
         {tareas.map((t) => (
           <ButtonBase
             key={t.titulo}
+            data-aprender={t.marca}
             onClick={luego(t.onClick)}
             sx={{
               display: 'flex',

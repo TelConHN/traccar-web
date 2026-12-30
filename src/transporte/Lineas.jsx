@@ -50,6 +50,7 @@ const Lineas = ({ puedeEditar, descripcion }) => {
         </div>
         {puedeEditar && lineas?.length > 0 && (
           <Button
+            data-aprender="boton-nuevo-recorrido"
             variant="contained"
             startIcon={<AddIcon />}
             onClick={() => navigate('/transporte/recorridos/nueva')}

@@ -407,6 +407,7 @@ const HoyRutas = ({
       acciones = (
         <Button
           fullWidth
+          data-aprender="ver-que-paso"
           variant={i === 0 ? 'contained' : 'outlined'}
           onClick={() => navigate(`/rutas/${j.id}`)}
         >

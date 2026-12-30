@@ -40,6 +40,8 @@ import EnlacesEnLote from './EnlacesEnLote';
 import { useGuia } from './GuiaPasos';
 import transporteApi from './api';
 import Espera from '../servicios/Espera';
+import { enPractica } from '../practica/estado';
+import { EnviarDePrueba, PasoDePractica } from '../practica/Practica';
 
 const CLASE = {
   // Queda en la lista si la cuenta llevaba pasajeros y pasó a ruta pública.
@@ -217,6 +219,7 @@ const Compartir = ({ operacion }) => {
   };
 
   const url = recienCreado ? `${window.location.origin}/seguir/${recienCreado.codigo}` : '';
+  const textoWhatsApp = mensaje(operacion, recienCreado?.clase, recienCreado?.etiqueta, url);
   const opcionesDestino = !nuevo ? [] : nuevo.clase === 'grupo' ? grupos : variantes;
 
   return (
@@ -444,6 +447,7 @@ const Compartir = ({ operacion }) => {
           )}
         </DialogTitle>
         <DialogContent>
+          <PasoDePractica />
           {recienCreado && (
             <Stack
               spacing={1.5}
@@ -479,19 +483,22 @@ const Compartir = ({ operacion }) => {
           )}
         </DialogContent>
         <DialogActions sx={{ flexDirection: 'column', alignItems: 'stretch', gap: 1, p: 2 }}>
-          <Button
-            variant="contained"
-            size="large"
-            startIcon={<WhatsAppIcon />}
-            href={enlaceWhatsApp(
-              envio.actual?.telefono,
-              mensaje(operacion, recienCreado?.clase, recienCreado?.etiqueta, url),
-            )}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            {envio.actual?.telefono ? `Enviar al ${envio.actual.telefono}` : 'Enviar por WhatsApp'}
-          </Button>
+          {enPractica() ? (
+            <EnviarDePrueba key={recienCreado?.codigo} texto={textoWhatsApp} />
+          ) : (
+            <Button
+              variant="contained"
+              size="large"
+              startIcon={<WhatsAppIcon />}
+              href={enlaceWhatsApp(envio.actual?.telefono, textoWhatsApp)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {envio.actual?.telefono
+                ? `Enviar al ${envio.actual.telefono}`
+                : 'Enviar por WhatsApp'}
+            </Button>
+          )}
           <Stack direction="row" spacing={1} sx={{ justifyContent: 'center' }}>
             <Button startIcon={<ContentCopyIcon />} onClick={copiar}>
               {copiado ? 'Copiado' : 'Copiar'}
@@ -505,7 +512,7 @@ const Compartir = ({ operacion }) => {
               Siguiente: {envio.cola[0].nombre}
             </Button>
           )}
-          <Button onClick={() => setRecienCreado(null)}>
+          <Button data-aprender="cerrar-enlace" onClick={() => setRecienCreado(null)}>
             {envio.cola.length > 0 ? 'Seguir después' : 'Listo'}
           </Button>
         </DialogActions>
