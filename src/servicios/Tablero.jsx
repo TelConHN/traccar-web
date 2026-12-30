@@ -11,10 +11,21 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 're
 import { useSelector } from 'react-redux';
 import * as maplibregl from 'maplibre-gl';
 import { makeStyles } from 'tss-react/mui';
-import { Box, ButtonBase, useMediaQuery } from '@mui/material';
+import { Box, ButtonBase, useMediaQuery, useTheme } from '@mui/material';
 import MapView, { map } from '../map/core/MapView';
 import { toMapCoordinates } from '../map/core/mapUtil';
-import { dibujo3d, esColor3d, gira3d, svg3d, svg3dColor } from '../map/core/vehiculos3d';
+import {
+  dibujo3d,
+  ESCALAS_3D,
+  esColor3d,
+  gira3d,
+  svg3d,
+  svg3dColor,
+  TAMANO_3D,
+  TAMANO_3D_COLOR,
+} from '../map/core/vehiculos3d';
+import { useAttributePreference } from '../common/util/preferences';
+import { agrupar, NIVEL_SUELTOS } from './agrupar';
 import { AMARILLO, AZUL_CAMINO, OSCURO } from './colores';
 
 const AL_LADO = '(min-width: 700px), (orientation: landscape) and (max-height: 500px)';
@@ -29,17 +40,19 @@ const useStyles = makeStyles()((theme) => ({
     font: 'inherit',
     '& img': {
       display: 'block',
-      width: 60,
-      height: 60,
-      filter: 'drop-shadow(0 3px 4px rgba(0, 0, 0, .4))',
+      width: 'calc(var(--lado) * var(--escala, .6))',
+      height: 'calc(var(--lado) * var(--escala, .6))',
+      filter: 'drop-shadow(0 2px 2px rgba(0, 0, 0, .4))',
     },
+    // Lo que se toca es más grande que lo que se ve.
+    '&::after': { content: '""', position: 'absolute', inset: -8 },
     '&:focus-visible': { outline: `3px solid ${OSCURO}`, borderRadius: 8 },
   },
   nombre: {
     position: 'absolute',
     top: '100%',
     left: '50%',
-    transform: 'translate(-50%, -8px)',
+    transform: 'translate(-50%, 1px)',
     padding: '2px 8px',
     borderRadius: 6,
     backgroundColor: OSCURO,
@@ -50,10 +63,35 @@ const useStyles = makeStyles()((theme) => ({
     whiteSpace: 'nowrap',
     pointerEvents: 'none',
   },
-  pideAyuda: { '& span': { backgroundColor: '#b34700' } },
+  // Por encima de los demás: es a quien hay que ver primero.
+  pideAyuda: { zIndex: 4, '& span': { backgroundColor: '#b34700' } },
   elegido: {
     zIndex: 4,
     '& span': { backgroundColor: AMARILLO, color: OSCURO, fontWeight: 700 },
+  },
+  // El mismo círculo blanco con la cantidad que usa el mapa principal.
+  grupo: {
+    zIndex: 3,
+    width: 'calc(38px * var(--icono, 1))',
+    height: 'calc(38px * var(--icono, 1))',
+    padding: 0,
+    border: 0,
+    borderRadius: '50%',
+    backgroundColor: '#fff',
+    color: OSCURO,
+    boxShadow: '0 1px 4px rgba(0, 0, 0, .5)',
+    cursor: 'pointer',
+    fontFamily: theme.typography.fontFamily,
+    fontSize: 14,
+    fontWeight: 700,
+    '&::after': { content: '""', position: 'absolute', inset: -8, borderRadius: '50%' },
+    '&:focus-visible': { outline: `3px solid ${OSCURO}` },
+  },
+  grupoPideAyuda: {
+    zIndex: 4,
+    backgroundColor: '#b34700',
+    color: '#fff',
+    '& span': { backgroundColor: '#b34700' },
   },
   parada: {
     zIndex: 1,
@@ -102,7 +140,36 @@ export const imagenDe = (device, categoria) => {
   return {
     src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`,
     gira: gira3d(dibujo),
+    lado: esColor3d(color) ? TAMANO_3D_COLOR : TAMANO_3D,
   };
+};
+
+const escalaEn = (zoom) => {
+  const i = ESCALAS_3D.findIndex(([z]) => z >= zoom);
+  if (i === 0) return ESCALAS_3D[0][1];
+  if (i < 0) return ESCALAS_3D.at(-1)[1];
+  const [[z0, e0], [z1, e1]] = [ESCALAS_3D[i - 1], ESCALAS_3D[i]];
+  return e0 + ((e1 - e0) * (zoom - z0)) / (z1 - z0);
+};
+
+/// Los vehículos miden lo mismo que en el mapa principal (MapMarkers): se achican al alejar.
+const Escala = () => {
+  const theme = useTheme();
+  const desktop = useMediaQuery(theme.breakpoints.up('md'));
+  const iconScale = useAttributePreference('iconScale', desktop ? 0.75 : 1);
+  useEffect(() => {
+    const { style } = map.getContainer();
+    const medir = () => style.setProperty('--escala', escalaEn(map.getZoom()) * iconScale);
+    medir();
+    style.setProperty('--icono', iconScale);
+    map.on('zoom', medir);
+    return () => {
+      map.off('zoom', medir);
+      style.removeProperty('--escala');
+      style.removeProperty('--icono');
+    };
+  }, [iconScale]);
+  return null;
 };
 
 /// Dónde está cada vehículo ahora. La posición llega sola por el mismo canal que mueve el mapa
@@ -219,7 +286,7 @@ const Marcador = ({ vehiculo: v, elegido, onElegir }) => {
   useEffect(() => {
     onElegirRef.current = onElegir;
   }, [onElegir]);
-  const { clave, nombre, src, gira, rumbo, lon, lat, pideAyuda } = v;
+  const { clave, nombre, src, lado, gira, rumbo, lon, lat, pideAyuda } = v;
 
   useEffect(() => {
     const boton = document.createElement('button');
@@ -255,10 +322,11 @@ const Marcador = ({ vehiculo: v, elegido, onElegir }) => {
     ).split(' ');
     boton.classList.add(...propias);
     img.src = src;
+    boton.style.setProperty('--lado', `${lado}px`);
     etiqueta.textContent = nombre;
     boton.setAttribute('aria-label', `Ver ${nombre}`);
     return () => boton.classList.remove(...propias);
-  }, [nombre, src, pideAyuda, elegido, classes, cx]);
+  }, [nombre, src, lado, pideAyuda, elegido, classes, cx]);
 
   useEffect(() => {
     if (marcadorRef.current) {
@@ -289,6 +357,106 @@ const Marcador = ({ vehiculo: v, elegido, onElegir }) => {
   return null;
 };
 
+const useNivel = () => {
+  const [nivel, setNivel] = useState(() => Math.floor(map.getZoom()));
+  useEffect(() => {
+    const mirar = () => setNivel(Math.min(NIVEL_SUELTOS, Math.floor(map.getZoom())));
+    mirar();
+    map.on('zoom', mirar);
+    return () => map.off('zoom', mirar);
+  }, []);
+  return nivel;
+};
+
+/// Varios vehículos juntos: la cantidad, y al tocarlo el mapa se acerca hasta donde se separan. Si
+/// alguno pide ayuda el círculo va naranja y dice quién es.
+const Grupo = ({ x, y, vehiculos, separa, hojaRef }) => {
+  const { classes, cx } = useStyles();
+  const marcadorRef = useRef(null);
+  const cantidad = vehiculos.length;
+  const nombres = (varios) => varios.map((v) => v.nombre).join(', ');
+  const lista = nombres(vehiculos);
+  const conProblema = vehiculos.filter((v) => v.pideAyuda);
+  const quienes = nombres(conProblema);
+  let aviso = '';
+  if (conProblema.length === 1) aviso = conProblema[0].nombre;
+  else if (conProblema.length) aviso = `${conProblema.length} necesitan ayuda`;
+  useEffect(() => {
+    const boton = document.createElement('button');
+    boton.type = 'button';
+    const marcador = new maplibregl.Marker({ element: boton }).setLngLat([0, 0]).addTo(map);
+    marcadorRef.current = marcador;
+    return () => {
+      marcadorRef.current = null;
+      marcador.remove();
+    };
+  }, []);
+  useEffect(() => {
+    // Sin pisar las clases de maplibre, que son las que lo ubican en el mapa.
+    const boton = marcadorRef.current.getElement();
+    const propias = cx(classes.grupo, aviso && classes.grupoPideAyuda).split(' ');
+    boton.classList.add(...propias);
+    boton.textContent = cantidad;
+    if (aviso) {
+      const etiqueta = document.createElement('span');
+      etiqueta.className = classes.nombre;
+      etiqueta.textContent = aviso;
+      boton.append(etiqueta);
+    }
+    boton.title = lista;
+    boton.setAttribute(
+      'aria-label',
+      `Acercar a ${cantidad} vehículos juntos: ${lista}${quienes && `. Necesita ayuda: ${quienes}`}`,
+    );
+    return () => boton.classList.remove(...propias);
+  }, [cantidad, lista, aviso, quienes, classes, cx]);
+  useEffect(() => {
+    const marcador = marcadorRef.current;
+    const centro = new maplibregl.MercatorCoordinate(x, y).toLngLat();
+    marcador.setLngLat(centro);
+    marcador.getElement().onclick = (e) => {
+      e.stopPropagation();
+      // Al centro de lo que se ve del mapa, no debajo de la hoja del teléfono.
+      const hoja = hojaRef.current?.offsetHeight ?? 0;
+      map.easeTo({ center: centro, zoom: separa, offset: [0, -hoja / 2] });
+    };
+  }, [x, y, separa, hojaRef]);
+  return null;
+};
+
+/// Los vehículos, juntando los que se enciman como en el mapa principal y con su misma preferencia
+/// («Agrupar marcadores»). El elegido va siempre suelto.
+const Vehiculos = ({ vehiculos, elegido, onElegir, hojaRef }) => {
+  const juntar = useAttributePreference('mapCluster', true);
+  const nivel = useNivel();
+  const suelto = (v) => !juntar || v.clave === elegido;
+  const grupos = agrupar(
+    vehiculos.filter((v) => !suelto(v)),
+    nivel,
+  );
+  const juntos = grupos.filter((g) => g.vehiculos.length > 1);
+  const enGrupo = new Set(juntos.flatMap((g) => g.vehiculos));
+  return (
+    <>
+      {vehiculos
+        .filter((v) => !enGrupo.has(v))
+        .map((v) => (
+          <Marcador key={v.clave} vehiculo={v} elegido={v.clave === elegido} onElegir={onElegir} />
+        ))}
+      {juntos.map((g) => (
+        <Grupo
+          key={g.vehiculos.map((v) => v.clave).join()}
+          x={g.x}
+          y={g.y}
+          vehiculos={g.vehiculos}
+          separa={g.separa}
+          hojaRef={hojaRef}
+        />
+      ))}
+    </>
+  );
+};
+
 /// Encuadra lo que importa sin que nada quede debajo de la hoja ni de los botones del mapa. Solo
 /// cuando cambia lo que se mira: si la persona movió el mapa, no se le quita de la mano.
 const Camara = ({ puntos, clave, hojaRef }) => {
@@ -307,7 +475,7 @@ const Camara = ({ puntos, clave, hojaRef }) => {
     const { clientWidth: ancho, clientHeight: alto } = map.getContainer();
     const hoja = hojaRef.current?.offsetHeight ?? 0;
     const libre = Math.max(80, alto - hoja);
-    // El dibujo del vehículo mide 60 y debajo va su nombre: ese lugar se deja siempre abajo.
+    // Debajo del vehículo va su nombre: ese lugar se deja siempre abajo.
     const arriba = Math.min(48, libre * 0.2);
     map.fitBounds(caja, {
       padding: {
@@ -401,7 +569,7 @@ const Hoja = ({ hojaRef, children, vuelve }) => {
   );
 };
 
-///   vehiculos: [{ clave, nombre, lat, lon, rumbo, src, gira, pideAyuda }]
+///   vehiculos: [{ clave, nombre, lat, lon, rumbo, src, lado, gira, pideAyuda }]
 ///   lineas: [{ clave, puntos: [[lon, lat]] }] · paradas: [{ clave, nombre, estado, lat, lon }]
 ///   paradasDeCerca: con muchas paradas, se dibujan al acercar el mapa; de lejos solo lo tapan.
 ///   encuadre: { clave, puntos } — qué tiene que verse; se reencuadra cuando cambia la clave.
@@ -467,6 +635,7 @@ const Tablero = ({
         >
           <Box sx={{ position: 'absolute', inset: 0 }}>
             <MapView>
+              <Escala />
               <Lineas lineas={capas} />
               <Paradas
                 paradas={paradas}
@@ -474,14 +643,12 @@ const Tablero = ({
                 onElegir={onElegirParada}
                 deCerca={paradasDeCerca}
               />
-              {vehiculos.map((v) => (
-                <Marcador
-                  key={v.clave}
-                  vehiculo={v}
-                  elegido={v.clave === elegido}
-                  onElegir={onElegir}
-                />
-              ))}
+              <Vehiculos
+                vehiculos={vehiculos}
+                elegido={elegido}
+                onElegir={onElegir}
+                hojaRef={hojaRef}
+              />
               <Camara
                 puntos={encuadre.puntos}
                 clave={`${encuadre.clave}-${alLado}`}
