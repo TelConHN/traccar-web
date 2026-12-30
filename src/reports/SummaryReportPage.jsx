@@ -12,7 +12,6 @@ import {
   TableBody,
   TableCell,
 } from '@mui/material';
-import { useTheme } from '@mui/material/styles';
 import {
   formatDistance,
   formatOdometerNote,
@@ -34,7 +33,8 @@ import useReportStyles from './common/useReportStyles';
 import TableShimmer from '../common/components/TableShimmer';
 import scheduleReport from './common/scheduleReport';
 import fetchOrThrow from '../common/util/fetchOrThrow';
-import exportExcel from '../common/util/exportExcel';
+import { descargarReporte } from '../common/util/excelReport';
+import { armarResumen } from './common/summaryExcel';
 import { deviceEquality } from '../common/util/deviceEquality';
 
 const columnsArray = [
@@ -55,12 +55,12 @@ const SummaryReportPage = () => {
   const navigate = useNavigate();
   const { classes } = useReportStyles();
   const t = useTranslation();
-  const theme = useTheme();
 
   const [searchParams, setSearchParams] = useSearchParams();
 
   const devices = useSelector((state) => state.devices.items, deviceEquality(['id', 'name']));
   const administrator = useAdministrator();
+  const userName = useSelector((state) => state.session.user?.name);
 
   const distanceUnit = useAttributePreference('distanceUnit');
   const speedUnit = useAttributePreference('speedUnit');
@@ -93,24 +93,27 @@ const SummaryReportPage = () => {
     [daily],
   );
 
-  const onExport = useCatch(async () => {
-    const rows = [];
-    const deviceHeader = t('sharedDevice');
-    items.forEach((item) => {
-      const row = { [deviceHeader]: devices[item.deviceId].name };
-      columns.forEach((key) => {
-        const header = t(columnsMap.get(key));
-        row[header] = formatValue(item, key);
-      });
-      rows.push(row);
-    });
-    if (rows.length === 0) {
-      return;
+  const onExport = useCatch(async ({ deviceIds, from, to }) => {
+    if (!items.length) {
+      throw new Error(t('sharedNoData'));
     }
-    const titleKey = daily ? 'reportDaily' : 'reportSummary';
-    const title = t(titleKey);
-    const sheets = new Map([[title, rows]]);
-    await exportExcel(title, 'summary.xlsx', sheets, theme);
+    const { reporte, nombre } = armarResumen({
+      items,
+      columns,
+      columnsMap,
+      devices,
+      deviceIds,
+      from,
+      to,
+      userName,
+      daily,
+      administrator,
+      distanceUnit,
+      speedUnit,
+      volumeUnit,
+      t,
+    });
+    await descargarReporte(reporte, nombre);
   });
 
   const onSchedule = useCatch(async (deviceIds, groupIds, report) => {

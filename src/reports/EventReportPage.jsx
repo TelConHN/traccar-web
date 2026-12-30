@@ -4,8 +4,7 @@ import { Table, TableHead, TableRow, TableCell, TableBody, IconButton } from '@m
 import GpsFixedIcon from '@mui/icons-material/GpsFixed';
 import LocationSearchingIcon from '@mui/icons-material/LocationSearching';
 import { useSelector } from 'react-redux';
-import { useTheme } from '@mui/material/styles';
-import { formatAddress, formatTime } from '../common/util/formatter';
+import { formatTime } from '../common/util/formatter';
 import ReportFilter, { updateReportParams } from './components/ReportFilter';
 import { prefixString, unprefixString } from '../common/util/stringUtils';
 import { useTranslation, useTranslationKeys } from '../common/components/LocalizationProvider';
@@ -26,7 +25,8 @@ import scheduleReport from './common/scheduleReport';
 import MapScale from '../map/MapScale';
 import SelectField from '../common/components/SelectField';
 import fetchOrThrow from '../common/util/fetchOrThrow';
-import exportExcel from '../common/util/exportExcel';
+import { descargarReporte } from '../common/util/excelReport';
+import { armarEventos } from './common/eventExcel';
 import AddressValue from '../common/components/AddressValue';
 import formatEventData from './common/formatEventData';
 import { eventIconKey } from '../map/core/preloadImages';
@@ -46,7 +46,6 @@ const EventReportPage = () => {
   const navigate = useNavigate();
   const { classes } = useReportStyles();
   const t = useTranslation();
-  const theme = useTheme();
 
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -59,6 +58,7 @@ const EventReportPage = () => {
 
   const speedUnit = useAttributePreference('speedUnit');
   const coordinateFormat = usePreference('coordinateFormat');
+  const userName = useSelector((state) => state.session.user?.name);
 
   const [allEventTypes, setAllEventTypes] = useState([{ id: 'allEvents', label: 'eventAll' }]);
 
@@ -143,28 +143,51 @@ const EventReportPage = () => {
     [eventTypes, alarmTypes],
   );
 
-  const onExport = useCatch(async () => {
-    const sheets = new Map();
-    items.forEach((item) => {
-      const deviceName = devices[item.deviceId].name;
-      if (!sheets.has(deviceName)) {
-        sheets.set(deviceName, []);
+  const onExport = useCatch(async ({ deviceIds, from, to }) => {
+    if (!items.length) {
+      throw new Error(t('sharedNoData'));
+    }
+    // La pantalla solo pide las primeras direcciones; en el archivo tienen que ir todas.
+    const direcciones = { ...positions };
+    const pendientes = columns.includes('address')
+      ? [...new Set(items.map((it) => it.positionId))].filter((id) => id && !direcciones[id])
+      : [];
+    for (let i = 0; i < pendientes.length; i += 128) {
+      const query = new URLSearchParams();
+      pendientes.slice(i, i + 128).forEach((id) => query.append('id', id));
+      try {
+        const response = await fetchOrThrow(`api/positions?${query.toString()}`);
+        (await response.json()).forEach((p) => (direcciones[p.id] = p));
+      } catch {
+        // Esos eventos salen «Sin dato» y el archivo dice cuántos son.
       }
-      const row = {};
-      columns.forEach((key) => {
-        const header = t(columnsMap.get(key));
-        if (key === 'attributes' && item.type === 'media') {
-          row[header] = item.attributes.file;
-        } else if (key === 'address') {
-          const position = positions[item.positionId];
-          row[header] = position ? formatAddress(position, coordinateFormat) : '';
-        } else {
-          row[header] = formatValue(item, key);
-        }
-      });
-      sheets.get(deviceName).push(row);
+    }
+    const filtrado = eventTypes[0] !== 'allEvents';
+    const { reporte, nombre } = armarEventos({
+      items,
+      columns,
+      columnsMap,
+      devices,
+      deviceIds,
+      from,
+      to,
+      userName,
+      positions: direcciones,
+      direccionesFaltantes: columns.includes('address')
+        ? items.filter((it) => it.positionId && !direcciones[it.positionId]).length
+        : 0,
+      geofences,
+      maintenances,
+      typeNames: filtrado ? eventTypes.map((it) => t(prefixString('event', it))) : [],
+      alarmNames:
+        filtrado && eventTypes.includes('alarm')
+          ? alarmTypes.map((it) => t(prefixString('alarm', it)))
+          : [],
+      speedUnit,
+      coordinateFormat,
+      t,
     });
-    await exportExcel(t('reportEvents'), 'events.xlsx', sheets, theme);
+    await descargarReporte(reporte, nombre);
   });
 
   const onSchedule = useCatch(async (deviceIds, groupIds, report) => {

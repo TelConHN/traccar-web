@@ -31,7 +31,8 @@ import { useCatch, useCatchCallback, useEffectAsync } from '../reactHelper';
 import useReportStyles from './common/useReportStyles';
 import TableShimmer from '../common/components/TableShimmer';
 import fetchOrThrow from '../common/util/fetchOrThrow';
-import exportExcel from '../common/util/exportExcel';
+import { descargarReporte } from '../common/util/excelReport';
+import { armarAuditoria } from './common/auditExcel';
 
 const columnsArray = [
   ['actionTime', 'Hora'],
@@ -316,6 +317,7 @@ const AuditPage = () => {
     'result',
   ]);
   const [items, setItems] = useState([]);
+  const userName = useSelector((state) => state.session.user?.name);
   const [eventsTruncated, setEventsTruncated] = useState(0);
   const [loading, setLoading] = useState(false);
 
@@ -932,17 +934,6 @@ const AuditPage = () => {
     }
   };
 
-  const onExport = useCatch(async () => {
-    const rows = items.map((item) => {
-      const row = {};
-      columns.forEach((key) => {
-        row[columnsMap.get(key)] = textCell(item, key);
-      });
-      return row;
-    });
-    await exportExcel(t('reportAudit'), 'auditoria.xlsx', new Map([['Auditoría', rows]]), theme);
-  });
-
   const selectedUsers = useMemo(
     () => users.filter((user) => userIds.includes(user.id)),
     [users, userIds],
@@ -951,6 +942,30 @@ const AuditPage = () => {
     () => deviceList.filter((device) => deviceIds.includes(device.id)),
     [deviceList, deviceIds],
   );
+
+  const onExport = useCatch(async ({ from, to }) => {
+    if (!items.length) {
+      throw new Error(t('sharedNoData'));
+    }
+    const { reporte, nombre } = armarAuditoria({
+      items,
+      columns,
+      columnsMap,
+      texto: textCell,
+      eventsTruncated,
+      from,
+      to,
+      userName,
+      filtros: [
+        ['Cuentas', selectedUsers.map((user) => user.name || user.email)],
+        ['Vehículos', selectedDevices.map((device) => device.name)],
+        ['Acciones', selectedTypes.map((key) => actionTypeMap.get(key) || key)],
+        ['Eventos del equipo', selectedEventTypes.map(eventOptionLabel)],
+      ],
+      t,
+    });
+    await descargarReporte(reporte, nombre);
+  });
 
   return (
     <PageLayout menu={<ReportsMenu />} breadcrumbs={['reportTitle', 'reportAudit']}>

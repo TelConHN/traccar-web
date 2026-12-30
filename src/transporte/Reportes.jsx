@@ -2,7 +2,7 @@
 // CSV e impresión, como en Rutas.
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useTheme } from '@mui/material/styles';
+import { useSelector } from 'react-redux';
 import {
   Alert,
   Box,
@@ -25,6 +25,7 @@ import {
 } from '@mui/material';
 import { useEffectAsync } from '../reactHelper';
 import { exportarExcelTransporte, exportarCsvTransporte } from './exportar';
+import { evaluadas, NOTA_CUMPLIMIENTO, textoCumplimiento } from './cumplimiento';
 import { ESTADO_VIAJE } from './ViajeDetalle';
 import transporteApi from './api';
 import Espera from '../servicios/Espera';
@@ -69,9 +70,7 @@ const TablaGrupo = ({ filas, etiqueta }) => (
           <TableCell align="right">{g.desvios}</TableCell>
           <TableCell align="right">{g.excesos ?? 0}</TableCell>
           <TableCell align="right">{g.detencionesFuera ?? 0}</TableCell>
-          <TableCell align="right">
-            {g.paradas ? `${Math.round((g.seDetuvo / g.paradas) * 100)} %` : '—'}
-          </TableCell>
+          <TableCell align="right">{textoCumplimiento(g)}</TableCell>
         </TableRow>
       ))}
       {filas.length === 0 && (
@@ -148,7 +147,7 @@ const TarjetasGrupo = ({ filas }) =>
                 whiteSpace: 'nowrap',
               }}
             >
-              {g.paradas ? `${Math.round((g.seDetuvo / g.paradas) * 100)} %` : '—'}
+              {textoCumplimiento(g)}
             </Typography>
           </Stack>
           <Box
@@ -181,7 +180,7 @@ const TarjetasGrupo = ({ filas }) =>
 
 const Reportes = ({ perfil }) => {
   const telefono = useMediaQuery((tema) => tema.breakpoints.down('lg'));
-  const theme = useTheme();
+  const userName = useSelector((state) => state.session.user?.name);
   const navigate = useNavigate();
   const [desde, setDesde] = useState(() => haceDias(6));
   const [hasta, setHasta] = useState(() => hoy());
@@ -248,7 +247,7 @@ const Reportes = ({ perfil }) => {
           <Button
             size="small"
             variant="outlined"
-            disabled={!reporte}
+            disabled={!reporte?.viajes.length}
             onClick={(e) => setMenu(e.currentTarget)}
           >
             Exportar
@@ -256,7 +255,10 @@ const Reportes = ({ perfil }) => {
           <Menu anchorEl={menu} open={Boolean(menu)} onClose={() => setMenu(null)}>
             <MenuItem
               onClick={() => {
-                exportarExcelTransporte(reporte, theme);
+                exportarExcelTransporte(reporte, {
+                  cliente: perfil?.clienteElegido?.nombre,
+                  userName,
+                }).catch((e) => setError(e.message));
                 setMenu(null);
               }}
             >
@@ -360,7 +362,7 @@ const Reportes = ({ perfil }) => {
                       }}
                     >
                       <Cifra etiqueta="Paradas">
-                        {v.se_detuvo}/{v.paradas}
+                        {v.se_detuvo}/{evaluadas(v)}
                         {v.obligatoriasSaltadas ? ` · ${v.obligatoriasSaltadas} saltadas` : ''}
                       </Cifra>
                       <Cifra etiqueta="Desvíos">{v.desvios}</Cifra>
@@ -417,7 +419,7 @@ const Reportes = ({ perfil }) => {
                       />
                     </TableCell>
                     <TableCell align="right">
-                      {v.se_detuvo}/{v.paradas}
+                      {v.se_detuvo}/{evaluadas(v)}
                       {v.obligatoriasSaltadas ? ` · ${v.obligatoriasSaltadas} saltadas` : ''}
                     </TableCell>
                     <TableCell align="right">{v.desvios}</TableCell>
@@ -435,6 +437,11 @@ const Reportes = ({ perfil }) => {
             </Table>
           )}
         </Box>
+      )}
+      {reporte?.viajes.length > 0 && (
+        <Typography variant="body2" sx={{ color: 'text.secondary', mt: 1.5 }}>
+          {NOTA_CUMPLIMIENTO}
+        </Typography>
       )}
     </Box>
   );

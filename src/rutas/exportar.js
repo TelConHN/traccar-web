@@ -1,8 +1,8 @@
 // Exportar la jornada.
 //
 // Todo se arma en el navegador con los datos que la pantalla ya tiene cargados. Ninguna
-// dependencia nueva: Excel sale por el mismo `exportExcel` que usan los reportes de Traccar,
-// y el resto es texto. El servidor no participa, así que no hay un endpoint más que proteger
+// dependencia nueva: Excel sale por el mismo generador que usan los reportes de Traccar
+// (qué lleva está en jornadaExcel.js), y el resto es texto. El servidor no participa, así que no hay un endpoint más que proteger
 // ni memoria que se pueda agotar generando archivos.
 //
 // Dos destinatarios distintos, a propósito:
@@ -11,18 +11,11 @@
 // El comprobante para el cliente final se imprime desde la pantalla (window.print), porque
 // ahí lo que importa es el papel, no la hoja de cálculo.
 import { saveAs } from 'file-saver';
-import exportExcel from '../common/util/exportExcel';
+import { descargarReporte } from '../common/util/excelReport';
+import { armarJornada, CONFIRMADA_POR, ESTADO } from './jornadaExcel';
 
 const hora = (iso) =>
   iso ? new Date(iso).toLocaleTimeString('es-HN', { hour: '2-digit', minute: '2-digit' }) : '';
-
-const ESTADO = {
-  pendiente: 'Pendiente',
-  en_sitio: 'En el punto',
-  visitada: 'Visitada',
-  entregado: 'Entregado',
-  no_entregado: 'No se pudo',
-};
 
 // Una fila por parada, con los nombres de columna que va a leer una persona — no los del
 // modelo de datos.
@@ -33,12 +26,7 @@ const filas = (jornada, cumplimiento) =>
     Planificada: hora(p.horaEstimada),
     Llegada: hora(p.horaLlegada),
     // Qué la confirmó. Sin esta columna, una llegada «de las 10:31» no se puede discutir.
-    'Llegada confirmada por':
-      {
-        motor_apagado: 'Motor apagado',
-        estacionado: 'Estacionado',
-        conductor: 'Conductor',
-      }[p.llegadaPor] ?? '',
+    'Llegada confirmada por': CONFIRMADA_POR[p.llegadaPor] ?? '',
     Salida: hora(p.horaSalida),
     'Minutos en sitio': p.minutosEnSitio ?? '',
     'Atraso (min)': p.minutosAtraso > 0 ? p.minutosAtraso : '',
@@ -63,13 +51,10 @@ const SALTO = String.fromCharCode(13, 10);
 const nombreArchivo = (jornada, extension) =>
   `jornada-${jornada.fecha}-${jornada.id.slice(0, 8)}.${extension}`;
 
-export const exportarExcel = (jornada, cumplimiento, theme) =>
-  exportExcel(
-    `Jornada del ${jornada.fecha}`,
-    nombreArchivo(jornada, 'xlsx'),
-    new Map([['Paradas', filas(jornada, cumplimiento)]]),
-    theme,
-  );
+export const exportarExcel = async (jornada, cumplimiento, userName) => {
+  const { reporte, nombre } = armarJornada({ jornada, cumplimiento, userName });
+  return descargarReporte(reporte, nombre);
+};
 
 export const exportarCsv = (jornada, cumplimiento) => {
   const datos = filas(jornada, cumplimiento);

@@ -6,7 +6,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { useSelector } from 'react-redux';
 import { Link as RouterLink } from 'react-router-dom';
-import { useTheme } from '@mui/material/styles';
 import { makeStyles } from 'tss-react/mui';
 import {
   Table,
@@ -197,7 +196,7 @@ const tonoDe = (c) => {
 const JornadaMapa = ({ jornadaId }) => {
   const telefono = useMediaQuery((theme) => theme.breakpoints.down('md'));
   const { classes } = useStyles();
-  const theme = useTheme();
+  const userName = useSelector((state) => state.session.user?.name);
 
   const [cumplimiento, setCumplimiento] = useState(null);
   const [coordenadas, setCoordenadas] = useState([]);
@@ -390,7 +389,9 @@ const JornadaMapa = ({ jornadaId }) => {
               >
                 <MenuItem
                   onClick={() => {
-                    exportarExcel(jornada, cumplimiento, theme);
+                    exportarExcel(jornada, cumplimiento, userName).catch((e) =>
+                      setError(e.message),
+                    );
                     setMenuExportar(null);
                   }}
                 >

@@ -1,7 +1,8 @@
 // Exportar el reporte de Transporte: Excel y CSV, armados en el navegador con lo que la
 // pantalla ya tiene, igual que en Rutas. Sin endpoint nuevo ni memoria del servidor.
 import { saveAs } from 'file-saver';
-import exportExcel from '../common/util/exportExcel';
+import { descargarReporte } from '../common/util/excelReport';
+import { armarTransporte, EQUIPO, ESTADO } from './reporteExcel';
 
 const hora = (iso) =>
   iso ? new Date(iso).toLocaleTimeString('es-HN', { hour: '2-digit', minute: '2-digit' }) : '';
@@ -17,13 +18,8 @@ const filasViajes = (viajes) =>
     Programado: v.horaInicio,
     Inicio: hora(v.inicioEn),
     Fin: hora(v.finEn),
-    Estado: { terminado: 'Terminado', sin_datos: 'Sin datos' }[v.estado] ?? v.estado,
-    Equipo:
-      {
-        completo: 'Completo',
-        desvios_y_paradas: 'Desvíos y paradas',
-        insuficiente: 'Insuficiente',
-      }[v.aptitudNivel] ?? '',
+    Estado: ESTADO[v.estado] ?? v.estado,
+    Equipo: EQUIPO[v.aptitudNivel] ?? '',
     Paradas: v.paradas,
     'Se detuvo': v.se_detuvo,
     'Sin detenerse': v.paso_sin_detenerse,
@@ -35,38 +31,14 @@ const filasViajes = (viajes) =>
     'Detenciones fuera de parada': v.detencionesFuera ?? 0,
   }));
 
-const filasGrupo = (grupos, etiqueta) =>
-  grupos.map((g) => ({
-    [etiqueta]: g.nombre,
-    Viajes: g.viajes,
-    'Viajes sin datos': g.sinDatos,
-    Paradas: g.paradas,
-    'Se detuvo': g.seDetuvo,
-    'Sin detenerse': g.sinDetenerse,
-    'Sin datos': g.paradasSinDatos,
-    'Obligatorias saltadas': g.obligatoriasSaltadas,
-    Desvíos: g.desvios,
-    Excesos: g.excesos ?? 0,
-    'Detenciones fuera de parada': g.detencionesFuera ?? 0,
-    'Cumplimiento %': g.paradas ? Math.round((g.seDetuvo / g.paradas) * 100) : '',
-  }));
-
 const BOM = String.fromCharCode(0xfeff);
 const SALTO = String.fromCharCode(13, 10);
 const nombre = (r, ext) => `transporte-${r.desde}-a-${r.hasta}.${ext}`;
 
-export const exportarExcelTransporte = (reporte, theme) =>
-  exportExcel(
-    `Transporte del ${reporte.desde} al ${reporte.hasta}`,
-    nombre(reporte, 'xlsx'),
-    new Map([
-      ['Por recorrido', filasGrupo(reporte.porLinea, 'Recorrido')],
-      ['Por bus', filasGrupo(reporte.porBus, 'Bus')],
-      ['Por conductor', filasGrupo(reporte.porConductor, 'Conductor')],
-      ['Viajes', filasViajes(reporte.viajes)],
-    ]),
-    theme,
-  );
+export const exportarExcelTransporte = async (reporte, datos) => {
+  const { reporte: excel, nombre: archivo } = armarTransporte({ reporte, ...datos });
+  return descargarReporte(excel, archivo);
+};
 
 export const exportarCsvTransporte = (reporte) => {
   const filas = filasViajes(reporte.viajes);

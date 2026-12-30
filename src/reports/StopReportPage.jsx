@@ -1,12 +1,10 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { useTheme } from '@mui/material/styles';
 import { IconButton, Table, TableBody, TableCell, TableHead, TableRow } from '@mui/material';
 import GpsFixedIcon from '@mui/icons-material/GpsFixed';
 import LocationSearchingIcon from '@mui/icons-material/LocationSearching';
 import {
-  formatAddress,
   formatDistance,
   formatOdometerNote,
   formatVolume,
@@ -34,7 +32,8 @@ import { mapIconKey } from '../map/core/preloadImages';
 import scheduleReport from './common/scheduleReport';
 import MapScale from '../map/MapScale';
 import fetchOrThrow from '../common/util/fetchOrThrow';
-import exportExcel from '../common/util/exportExcel';
+import { descargarReporte } from '../common/util/excelReport';
+import { armarParadas } from './common/stopExcel';
 import { deviceEquality } from '../common/util/deviceEquality';
 
 const columnsArray = [
@@ -52,10 +51,10 @@ const StopReportPage = () => {
   const navigate = useNavigate();
   const { classes } = useReportStyles();
   const t = useTranslation();
-  const theme = useTheme();
 
   const devices = useSelector((state) => state.devices.items, deviceEquality(['id', 'name']));
   const administrator = useAdministrator();
+  const userName = useSelector((state) => state.session.user?.name);
 
   const distanceUnit = useAttributePreference('distanceUnit');
   const volumeUnit = useAttributePreference('volumeUnit');
@@ -86,25 +85,26 @@ const StopReportPage = () => {
     }
   }, []);
 
-  const onExport = useCatch(async () => {
-    const sheets = new Map();
-    items.forEach((item) => {
-      const deviceName = devices[item.deviceId].name;
-      if (!sheets.has(deviceName)) {
-        sheets.set(deviceName, []);
-      }
-      const row = {};
-      columns.forEach((key) => {
-        const header = t(columnsMap.get(key));
-        if (key === 'address') {
-          row[header] = formatAddress(item, coordinateFormat);
-        } else {
-          row[header] = formatValue(item, key);
-        }
-      });
-      sheets.get(deviceName).push(row);
+  const onExport = useCatch(async ({ deviceIds, from, to }) => {
+    if (!items.length) {
+      throw new Error(t('sharedNoData'));
+    }
+    const { reporte, nombre } = armarParadas({
+      items,
+      columns,
+      columnsMap,
+      devices,
+      deviceIds,
+      from,
+      to,
+      userName,
+      administrator,
+      distanceUnit,
+      volumeUnit,
+      coordinateFormat,
+      t,
     });
-    await exportExcel(t('reportStops'), 'stops.xlsx', sheets, theme);
+    await descargarReporte(reporte, nombre);
   });
 
   const onSchedule = useCatch(async (deviceIds, groupIds, report) => {

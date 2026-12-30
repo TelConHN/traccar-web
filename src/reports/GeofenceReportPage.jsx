@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { useTheme } from '@mui/material/styles';
 import { Table, TableBody, TableCell, TableHead, TableRow } from '@mui/material';
 import { formatNumericHours, formatTime } from '../common/util/formatter';
 import ReportFilter, { updateReportParams } from './components/ReportFilter';
@@ -15,7 +14,8 @@ import useReportStyles from './common/useReportStyles';
 import TableShimmer from '../common/components/TableShimmer';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 import SelectField from '../common/components/SelectField';
-import exportExcel from '../common/util/exportExcel';
+import { descargarReporte } from '../common/util/excelReport';
+import { armarGeocercas } from './common/geofenceExcel';
 import { deviceEquality } from '../common/util/deviceEquality';
 
 const columnsArray = [
@@ -29,13 +29,13 @@ const columnsMap = new Map(columnsArray);
 const GeofenceReportPage = () => {
   const { classes } = useReportStyles();
   const t = useTranslation();
-  const theme = useTheme();
 
   const [searchParams, setSearchParams] = useSearchParams();
   const geofenceIds = useMemo(() => searchParams.getAll('geofenceId').map(Number), [searchParams]);
 
   const devices = useSelector((state) => state.devices.items, deviceEquality(['id', 'name']));
   const geofences = useSelector((state) => state.geofences.items);
+  const userName = useSelector((state) => state.session.user?.name);
 
   const [columns, setColumns] = usePersistedState('geofenceColumns', [
     'geofenceId',
@@ -64,21 +64,24 @@ const GeofenceReportPage = () => {
     [geofenceIds],
   );
 
-  const onExport = useCatch(async () => {
-    const sheets = new Map();
-    items.forEach((item) => {
-      const deviceName = devices[item.deviceId].name;
-      if (!sheets.has(deviceName)) {
-        sheets.set(deviceName, []);
-      }
-      const row = {};
-      columns.forEach((key) => {
-        const header = t(columnsMap.get(key));
-        row[header] = formatValue(item, key);
-      });
-      sheets.get(deviceName).push(row);
+  const onExport = useCatch(async ({ deviceIds, from, to }) => {
+    if (!items.length) {
+      throw new Error(t('sharedNoData'));
+    }
+    const { reporte, nombre } = armarGeocercas({
+      items,
+      columns,
+      columnsMap,
+      devices,
+      deviceIds,
+      from,
+      to,
+      userName,
+      geofences,
+      geofenceIds,
+      t,
     });
-    await exportExcel(t('sharedGeofences'), 'geofences.xlsx', sheets, theme);
+    await descargarReporte(reporte, nombre);
   });
 
   const formatValue = (item, key) => {

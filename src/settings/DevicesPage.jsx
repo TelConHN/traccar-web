@@ -14,8 +14,7 @@ import {
   Chip,
 } from '@mui/material';
 import LinkIcon from '@mui/icons-material/Link';
-import { useTheme } from '@mui/material/styles';
-import { useAsyncTask, useScrollToLoad } from '../reactHelper';
+import { useAsyncTask, useCatch, useScrollToLoad } from '../reactHelper';
 import { useTranslation } from '../common/components/LocalizationProvider';
 import PageLayout from '../common/components/PageLayout';
 import SettingsMenu from './components/SettingsMenu';
@@ -23,7 +22,7 @@ import AddFab from './components/AddFab';
 import CollectionActions from './components/CollectionActions';
 import TableShimmer from '../common/components/TableShimmer';
 import SearchHeader from './components/SearchHeader';
-import { formatAddress, formatStatus, formatTime } from '../common/util/formatter';
+import { formatTime } from '../common/util/formatter';
 import { useDeviceReadonly, useManager } from '../common/util/permissions';
 import { usePreference } from '../common/util/preferences';
 import useSettingsStyles from './common/useSettingsStyles';
@@ -31,11 +30,11 @@ import DeviceUsersValue from './components/DeviceUsersValue';
 import usePersistedState from '../common/util/usePersistedState';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 import AddressValue from '../common/components/AddressValue';
-import exportExcel from '../common/util/exportExcel';
+import { descargarReporte } from '../common/util/excelReport';
+import { armarDispositivos } from './common/deviceExcel';
 
 const DevicesPage = () => {
   const { classes } = useSettingsStyles();
-  const theme = useTheme();
   const navigate = useNavigate();
   const t = useTranslation();
 
@@ -46,6 +45,7 @@ const DevicesPage = () => {
   const coordinateFormat = usePreference('coordinateFormat');
 
   const positions = useSelector((state) => state.session.positions);
+  const userName = useSelector((state) => state.session.user?.name);
 
   const [reloadKey, reload] = useReducer((k) => k + 1, 0);
   const [items, setItems] = useState([]);
@@ -85,25 +85,21 @@ const DevicesPage = () => {
 
   const visibleItems = showArchived ? items : items.filter((item) => !item.disabled);
 
-  const handleExport = async () => {
-    const data = visibleItems.map((item) => ({
-      [t('sharedName')]: item.name,
-      [t('deviceIdentifier')]: item.uniqueId,
-      [t('groupParent')]: item.groupId ? groups[item.groupId]?.name : null,
-      [t('deviceSim')]: item.phone,
-      [t('deviceModel')]: item.model,
-      [t('deviceContact')]: item.contact,
-      [t('userExpirationTime')]: formatTime(item.expirationTime, 'date'),
-      [t('deviceStatus')]: formatStatus(item.status, t),
-      [t('deviceLastUpdate')]: formatTime(item.lastUpdate, 'minutes'),
-      [t('positionAddress')]: positions[item.id]
-        ? formatAddress(positions[item.id], coordinateFormat)
-        : '',
-    }));
-    const sheets = new Map();
-    sheets.set(t('deviceTitle'), data);
-    await exportExcel(t('deviceTitle'), 'devices.xlsx', sheets, theme);
-  };
+  const handleExport = useCatch(async () => {
+    if (!visibleItems.length) {
+      throw new Error(t('sharedNoData'));
+    }
+    const { reporte, nombre } = armarDispositivos({
+      items: visibleItems,
+      groups,
+      positions,
+      coordinateFormat,
+      searchKeyword,
+      userName,
+      t,
+    });
+    await descargarReporte(reporte, nombre);
+  });
 
   const actionConnections = {
     key: 'connections',

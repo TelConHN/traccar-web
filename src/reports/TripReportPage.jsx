@@ -1,13 +1,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
-import { useTheme } from '@mui/material/styles';
 import { IconButton, Table, TableBody, TableCell, TableHead, TableRow } from '@mui/material';
 import GpsFixedIcon from '@mui/icons-material/GpsFixed';
 import LocationSearchingIcon from '@mui/icons-material/LocationSearching';
 import RouteIcon from '@mui/icons-material/Route';
 import {
-  formatAddress,
   formatDistance,
   formatOdometerNote,
   formatSpeed,
@@ -37,7 +35,8 @@ import MapGeofence from '../map/MapGeofence';
 import scheduleReport from './common/scheduleReport';
 import MapScale from '../map/MapScale';
 import fetchOrThrow from '../common/util/fetchOrThrow';
-import exportExcel from '../common/util/exportExcel';
+import { descargarReporte } from '../common/util/excelReport';
+import { armarViajes } from './common/tripExcel';
 import { deviceEquality } from '../common/util/deviceEquality';
 
 const columnsArray = [
@@ -61,7 +60,6 @@ const TripReportPage = () => {
   const navigate = useNavigate();
   const { classes } = useReportStyles();
   const t = useTranslation();
-  const theme = useTheme();
 
   const devices = useSelector((state) => state.devices.items, deviceEquality(['id', 'name']));
   const administrator = useAdministrator();
@@ -70,6 +68,7 @@ const TripReportPage = () => {
   const speedUnit = useAttributePreference('speedUnit');
   const volumeUnit = useAttributePreference('volumeUnit');
   const coordinateFormat = usePreference('coordinateFormat');
+  const userName = useSelector((state) => state.session.user?.name);
 
   const [columns, setColumns] = usePersistedState('tripColumns', [
     'startTime',
@@ -135,41 +134,28 @@ const TripReportPage = () => {
     }
   }, []);
 
-  const onExport = useCatch(async () => {
-    const sheets = new Map();
-    filteredItems.forEach((item) => {
-      const deviceName = devices[item.deviceId].name;
-      if (!sheets.has(deviceName)) {
-        sheets.set(deviceName, []);
-      }
-      const row = {};
-      columns.forEach((key) => {
-        const header = t(columnsMap.get(key));
-        if (key === 'startAddress') {
-          row[header] = formatAddress(
-            {
-              address: item.startAddress,
-              latitude: item.startLat,
-              longitude: item.startLon,
-            },
-            coordinateFormat,
-          );
-        } else if (key === 'endAddress') {
-          row[header] = formatAddress(
-            {
-              address: item.endAddress,
-              latitude: item.endLat,
-              longitude: item.endLon,
-            },
-            coordinateFormat,
-          );
-        } else {
-          row[header] = formatValue(item, key);
-        }
-      });
-      sheets.get(deviceName).push(row);
+  const onExport = useCatch(async ({ deviceIds, from, to }) => {
+    if (!filteredItems.length) {
+      throw new Error(t('sharedNoData'));
+    }
+    const { reporte, nombre } = armarViajes({
+      items: filteredItems,
+      columns,
+      columnsMap,
+      devices,
+      deviceIds,
+      from,
+      to,
+      typeName: tripType && t(tripType === 'business' ? 'positionBusiness' : 'reportPrivate'),
+      userName,
+      administrator,
+      distanceUnit,
+      speedUnit,
+      volumeUnit,
+      coordinateFormat,
+      t,
     });
-    await exportExcel(t('reportTrips'), 'trips.xlsx', sheets, theme);
+    await descargarReporte(reporte, nombre);
   });
 
   const onSchedule = useCatch(async (deviceIds, groupIds, report) => {
