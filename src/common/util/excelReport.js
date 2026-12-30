@@ -9,6 +9,7 @@ const AMARILLO = 'FFFFC800';
 const GRIS = 'FF666666';
 const CLARO = 'FFF2F2F2';
 const LINEA = 'FFD9D9D9';
+const ENLACE = 'FF0563C1';
 
 export const SIN_DATO = 'Sin dato';
 
@@ -22,6 +23,7 @@ const TIPOS = {
   fecha: { ancho: 13, lado: 'center', formato: 'dd/mm/yyyy' },
   entero: { ancho: 14, lado: 'right', formato: '#,##0' },
   decimal: { ancho: 14, lado: 'right', formato: '#,##0.0' },
+  monto: { ancho: 16, lado: 'right', formato: '#,##0.00' },
   duracion: { ancho: 13, lado: 'right', formato: '[h]:mm' },
   porcentaje: { ancho: 15, lado: 'right', formato: '0.0%' },
 };
@@ -49,13 +51,15 @@ const falta = (valor) => valor === null || valor === undefined;
 const crearHoja = (libro, nombre, columnas, total) => {
   const anchos = columnas.map((c) => c.ancho ?? TIPOS[c.tipo].ancho);
   while (anchos.length < total) anchos.push(14);
-  const horizontal = anchos.length > 6 || anchos.reduce((a, b) => a + b, 0) > 105;
+  const anchoTotal = anchos.reduce((a, b) => a + b, 0);
+  const horizontal = anchos.length > 6 || anchoTotal > 105;
   const hoja = libro.addWorksheet(nombre, {
     pageSetup: {
       paperSize: 1, // Carta
       orientation: horizontal ? 'landscape' : 'portrait',
       fitToPage: true,
-      fitToWidth: 1,
+      // Una tabla muy ancha en una sola página saldría ilegible.
+      fitToWidth: Math.max(1, Math.round(anchoTotal / 300)),
       fitToHeight: 0,
       horizontalCentered: true,
       margins: { left: 0.5, right: 0.5, top: 0.6, bottom: 0.75, header: 0.3, footer: 0.3 },
@@ -217,7 +221,11 @@ const ponerTabla = (hoja, columnas, filas, inicio, etiquetaTotal) => {
       border: { bottom: { style: 'thin', color: { argb: LINEA } } },
       ...(formato && { numFmt: formato }),
     };
-    return { estilo, sinDato: { ...estilo, font: { size: 10, color: { argb: GRIS } } } };
+    return {
+      estilo,
+      enlace: { ...estilo, font: { size: 10, underline: true, color: { argb: ENLACE } } },
+      sinDato: { ...estilo, font: { size: 10, color: { argb: GRIS } } },
+    };
   });
   filas.forEach((datos, n) => {
     const fila = hoja.getRow(inicio + 1 + n);
@@ -225,7 +233,8 @@ const ponerTabla = (hoja, columnas, filas, inicio, etiquetaTotal) => {
       const celda = fila.getCell(i + 1);
       const valor = datos[columna.clave];
       celda.value = falta(valor) ? SIN_DATO : valor === '' ? null : valor;
-      celda.style = falta(valor) ? estilos[i].sinDato : estilos[i].estilo;
+      const { estilo, enlace, sinDato } = estilos[i];
+      celda.style = falta(valor) ? sinDato : valor.hyperlink ? enlace : estilo;
     });
   });
 
@@ -322,6 +331,29 @@ export const armarReporte = (ExcelJS, reporte, logo) => {
   return libro;
 };
 
+/**
+ * Plantillas para llenar y volver a subir: el encabezado se queda en la fila 1, que es donde lo busca la
+ * importación. `comoTexto`: columnas (desde 1) con números largos, que Excel cambiaría a 1.23E+14.
+ */
+export const vestirPlantilla = (hoja, anchos, comoTexto = []) => {
+  anchos.forEach((ancho, i) => {
+    hoja.getColumn(i + 1).width = ancho;
+  });
+  comoTexto.forEach((n) => {
+    hoja.getColumn(n).numFmt = '@';
+  });
+  const encabezado = hoja.getRow(1);
+  encabezado.height = 24;
+  anchos.forEach((_, i) => {
+    const celda = encabezado.getCell(i + 1);
+    celda.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+    celda.fill = relleno(OSCURO);
+    celda.alignment = { vertical: 'middle' };
+    celda.border = { bottom: { style: 'thick', color: { argb: AMARILLO } } };
+  });
+  hoja.views = [{ state: 'frozen', ySplit: 1 }];
+};
+
 const limpiar = (texto) =>
   String(texto)
     .replace(/[^\p{L}\p{N}]+/gu, '-')
@@ -335,12 +367,17 @@ export const nombreReporte = (titulo, sujeto, desde, hasta) => {
   return `${partes.filter(Boolean).join('_')}.xlsx`;
 };
 
-export const descargarReporte = async (reporte, nombre) => {
+/** Lo que hace falta bajar antes de armar un Excel. */
+export const cargarPiezas = async () => {
   const [{ default: ExcelJS }, { default: url }] = await Promise.all([
     import('exceljs'),
     import('../../resources/images/logo-negro.png'),
   ]);
-  const logo = await (await fetch(url)).arrayBuffer();
+  return { ExcelJS, logo: await (await fetch(url)).arrayBuffer() };
+};
+
+export const descargarReporte = async (reporte, nombre, piezas) => {
+  const { ExcelJS, logo } = piezas ?? (await cargarPiezas());
   const contenido = await armarReporte(ExcelJS, reporte, logo).xlsx.writeBuffer();
   saveAs(
     new Blob([contenido], {

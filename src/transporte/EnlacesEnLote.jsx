@@ -1,8 +1,6 @@
 // Los enlaces de todas las familias de una vez: un Excel para mandarlos por donde la escuela ya les
 // escribe, y renovar la fecha sin que nadie tenga que recibir otro.
 import { useState } from 'react';
-import ExcelJS from 'exceljs';
-import { saveAs } from 'file-saver';
 import {
   Alert,
   Button,
@@ -18,6 +16,8 @@ import {
 import DownloadIcon from '@mui/icons-material/Download';
 import EventRepeatIcon from '@mui/icons-material/EventRepeat';
 import transporteApi from './api';
+import { armarEnlacesEnLote } from './enlacesExcel';
+import { cargarPiezas, descargarReporte } from '../common/util/excelReport';
 
 /// De a cuántos se le piden al servidor.
 const TANDA = 500;
@@ -28,37 +28,6 @@ const fechaPropuesta = (operacion) => {
   if (operacion === 'escolar') return `${hoy.getFullYear() + (hoy.getMonth() >= 8 ? 1 : 0)}-11-30`;
   hoy.setMonth(hoy.getMonth() + 6);
   return hoy.toLocaleDateString('en-CA');
-};
-
-const armarExcel = async (filas) => {
-  const libro = new ExcelJS.Workbook();
-  const hoja = libro.addWorksheet('Enlaces');
-  hoja.columns = [
-    { header: 'Nombre', width: 32 },
-    { header: 'Contacto', width: 28 },
-    { header: 'Teléfono', width: 16 },
-    { header: 'Correo', width: 28 },
-    { header: 'Enlace', width: 48 },
-    { header: 'Mensaje', width: 60 },
-    { header: 'WhatsApp', width: 14 },
-  ];
-  hoja.getRow(1).font = { bold: true };
-  hoja.views = [{ state: 'frozen', ySplit: 1 }];
-  filas.forEach((f) => {
-    const fila = hoja.addRow([
-      f.nombre,
-      f.persona ?? '',
-      f.telefono ?? '',
-      f.correo ?? '',
-      f.url,
-      f.mensaje,
-    ]);
-    if (f.telefono) {
-      fila.getCell(7).value = { text: 'Enviar', hyperlink: f.whatsapp };
-      fila.getCell(7).font = { color: { argb: 'FF0563C1' }, underline: true };
-    }
-  });
-  return libro.xlsx.writeBuffer();
 };
 
 const EnlacesEnLote = ({
@@ -88,6 +57,14 @@ const EnlacesEnLote = ({
     setDialogo(null);
     setError('');
     setAviso('');
+    // Antes de crear los enlaces: si el Excel no se puede armar, los códigos ya creados se perderían.
+    let piezas;
+    try {
+      piezas = await cargarPiezas();
+    } catch {
+      setError('No se pudo preparar el Excel. Revisá la conexión e intentá de nuevo.');
+      return;
+    }
     const porId = new Map(lista.map((c) => [c.id, c]));
     const filas = [];
     let fallo = '';
@@ -111,7 +88,8 @@ const EnlacesEnLote = ({
     // Aunque una tanda falle, lo ya creado se entrega: esos códigos no se pueden volver a ver.
     try {
       if (filas.length) {
-        saveAs(new Blob([await armarExcel(filas)]), `enlaces-${palabras.quienes}.xlsx`);
+        const { reporte, nombre } = armarEnlacesEnLote(filas, palabras);
+        await descargarReporte(reporte, nombre, piezas);
         setAviso(
           `Se bajó un Excel con ${filas.length} ${filas.length === 1 ? 'enlace' : 'enlaces'}. Guardalo: tiene el acceso de cada ${palabras.quien}.`,
         );

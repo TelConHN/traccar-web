@@ -32,6 +32,7 @@ import ReportsMenu from './components/ReportsMenu';
 import usePersistedState from '../common/util/usePersistedState';
 import { useAttributePreference } from '../common/util/preferences';
 import fetchOrThrow from '../common/util/fetchOrThrow';
+import { nombreReporte } from '../common/util/excelReport';
 import { useCatch } from '../reactHelper';
 import MapView from '../map/core/MapView';
 import MapPositionMarkers from '../map/MapPositionMarkers';
@@ -409,10 +410,12 @@ const FuelReportPage = () => {
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement('a');
     link.href = url;
-    const who = (chosenUnits.length === 1 ? chosenUnits[0].device.name : user?.name || '')
-      .replace(/[^\p{L}\p{N}]+/gu, '-')
-      .replace(/^-|-$/g, '');
-    link.download = `Combustible_${who}_${from.format('YYYY-MM-DD')}_a_${to.subtract(1, 'day').format('YYYY-MM-DD')}.xlsx`;
+    link.download = nombreReporte(
+      'Combustible',
+      chosenUnits.length === 1 ? chosenUnits[0].device.name : user?.name,
+      from.format('YYYY-MM-DDT12:00'),
+      to.subtract(1, 'day').format('YYYY-MM-DDT12:00'),
+    );
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   });

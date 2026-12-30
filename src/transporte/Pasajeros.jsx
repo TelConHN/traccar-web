@@ -48,6 +48,7 @@ import { useEffectAsync } from '../reactHelper';
 import { OPERACIONES } from './operaciones';
 import { useGuia } from './GuiaPasos';
 import transporteApi from './api';
+import { vestirPlantilla } from '../common/util/excelReport';
 import ElegirBus, { SIN_BUS } from './ElegirBus';
 import ExpedientePasajero from './ExpedientePasajero';
 import Espera from '../servicios/Espera';
@@ -288,10 +289,8 @@ const Pasajeros = ({ operacion, pasajeroId }) => {
     const libro = new ExcelJS.Workbook();
     const hoja = libro.addWorksheet(palabras.plural);
     hoja.addRow(COLUMNAS.map((c) => (c === 'Nombre' ? `Nombre del ${palabras.singular}` : c)));
-    hoja.getRow(1).font = { bold: true };
-    hoja.columns.forEach((c) => {
-      c.width = 24;
-    });
+    // El teléfono va como texto: así no se pierde un cero ni un signo «+».
+    vestirPlantilla(hoja, [28, 18, 28, 16, 28, 34, 28, 14, 14], [4]);
     const ejemplo = opciones[0];
     hoja.addRow([
       'Ana López',
@@ -324,6 +323,10 @@ const Pasajeros = ({ operacion, pasajeroId }) => {
     ].forEach((f) => ayuda.addRow(f));
     ayuda.getColumn(1).width = 60;
     ayuda.getColumn(2).width = 80;
+    ayuda.eachRow((fila) => {
+      fila.alignment = { vertical: 'top', wrapText: true };
+    });
+    ayuda.getCell(8, 1).font = { bold: true };
     const buffer = await libro.xlsx.writeBuffer();
     saveAs(new Blob([buffer]), `plantilla-${palabras.plural.toLowerCase()}.xlsx`);
   };
