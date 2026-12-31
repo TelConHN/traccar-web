@@ -31,7 +31,7 @@ import { useCatch, useCatchCallback, useEffectAsync } from '../reactHelper';
 import useReportStyles from './common/useReportStyles';
 import TableShimmer from '../common/components/TableShimmer';
 import fetchOrThrow from '../common/util/fetchOrThrow';
-import { descargarReporte } from '../common/util/excelReport';
+import { descargarInforme } from '../common/util/descargarInforme';
 import { armarAuditoria } from './common/auditExcel';
 
 const columnsArray = [
@@ -943,7 +943,7 @@ const AuditPage = () => {
     [deviceList, deviceIds],
   );
 
-  const onExport = useCatch(async ({ from, to }) => {
+  const onExport = useCatch(async ({ from, to, format }) => {
     if (!items.length) {
       throw new Error(t('sharedNoData'));
     }
@@ -964,7 +964,7 @@ const AuditPage = () => {
       ],
       t,
     });
-    await descargarReporte(reporte, nombre);
+    await descargarInforme(reporte, nombre, format);
   });
 
   return (
@@ -975,7 +975,7 @@ const AuditPage = () => {
           onExport={onExport}
           deviceType="none"
           loading={loading}
-          formats={['xlsx']}
+          formats={['xlsx', 'pdf']}
         >
           <div className={classes.filterItem}>
             <Autocomplete

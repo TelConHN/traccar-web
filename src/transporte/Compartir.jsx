@@ -39,6 +39,7 @@ import EnviarEnlaces from './EnviarEnlaces';
 import EnlacesEnLote from './EnlacesEnLote';
 import { useGuia } from './GuiaPasos';
 import transporteApi from './api';
+import { descargarQr } from '../common/util/descargarInforme';
 import Espera from '../servicios/Espera';
 import { enPractica } from '../practica/estado';
 import { EnviarDePrueba, PasoDePractica } from '../practica/Practica';
@@ -91,6 +92,7 @@ const Compartir = ({ operacion }) => {
   const [guardando, setGuardando] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const campoEnlaceRef = useRef(null);
+  const qrRef = useRef(null);
   const [confirmar, dialogoConfirmar] = useConfirmar();
 
   const cargar = async () => {
@@ -220,6 +222,20 @@ const Compartir = ({ operacion }) => {
 
   const url = recienCreado ? `${window.location.origin}/seguir/${recienCreado.codigo}` : '';
   const textoWhatsApp = mensaje(operacion, recienCreado?.clase, recienCreado?.etiqueta, url);
+  // El mismo QR que se ve en pantalla, en una hoja con el nombre del recorrido o de la persona.
+  const descargarHojaQr = () => {
+    const svg = qrRef.current.querySelector('svg');
+    descargarQr(
+      {
+        titulo: recienCreado.etiqueta,
+        texto: 'Escaneá este código con la cámara del teléfono para ver el bus en vivo.',
+        url,
+        trazos: [...svg.querySelectorAll('path')].map((trazo) => trazo.getAttribute('d')),
+        lado: svg.viewBox.baseVal.width,
+      },
+      `TelConHN_QR_${recienCreado.etiqueta.replace(/[^\p{L}\p{N}]+/gu, '-').slice(0, 60)}.pdf`,
+    ).catch((e) => setError(e.message));
+  };
   const opcionesDestino = !nuevo ? [] : nuevo.clase === 'grupo' ? grupos : variantes;
 
   return (
@@ -451,7 +467,6 @@ const Compartir = ({ operacion }) => {
           {recienCreado && (
             <Stack
               spacing={1.5}
-              className="imprimible"
               sx={{
                 alignItems: 'center',
               }}
@@ -464,7 +479,7 @@ const Compartir = ({ operacion }) => {
               >
                 {recienCreado.etiqueta}
               </Typography>
-              <Box sx={{ p: 1.5, bgcolor: '#fff', borderRadius: 1 }}>
+              <Box ref={qrRef} sx={{ p: 1.5, bgcolor: '#fff', borderRadius: 1 }}>
                 <QRCodeSVG value={url} size={200} includeMargin />
               </Box>
               <TextField
@@ -503,8 +518,8 @@ const Compartir = ({ operacion }) => {
             <Button startIcon={<ContentCopyIcon />} onClick={copiar}>
               {copiado ? 'Copiado' : 'Copiar'}
             </Button>
-            <Button startIcon={<PrintIcon />} onClick={() => window.print()}>
-              Imprimir QR
+            <Button startIcon={<PrintIcon />} onClick={descargarHojaQr}>
+              QR para imprimir (PDF)
             </Button>
           </Stack>
           {envio.cola.length > 0 && (

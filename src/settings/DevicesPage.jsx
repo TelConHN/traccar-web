@@ -30,7 +30,7 @@ import DeviceUsersValue from './components/DeviceUsersValue';
 import usePersistedState from '../common/util/usePersistedState';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 import AddressValue from '../common/components/AddressValue';
-import { descargarReporte } from '../common/util/excelReport';
+import { descargarInforme } from '../common/util/descargarInforme';
 import { armarDispositivos } from './common/deviceExcel';
 
 const DevicesPage = () => {
@@ -85,7 +85,7 @@ const DevicesPage = () => {
 
   const visibleItems = showArchived ? items : items.filter((item) => !item.disabled);
 
-  const handleExport = useCatch(async () => {
+  const handleExport = useCatch(async (formato) => {
     if (!visibleItems.length) {
       throw new Error(t('sharedNoData'));
     }
@@ -98,7 +98,7 @@ const DevicesPage = () => {
       userName,
       t,
     });
-    await descargarReporte(reporte, nombre);
+    await descargarInforme(reporte, nombre, formato);
   });
 
   const actionConnections = {
@@ -175,12 +175,14 @@ const DevicesPage = () => {
         </TableBody>
         <TableFooter>
           <TableRow>
-            <TableCell>
-              <Button onClick={handleExport} variant="text">
-                {t('reportExport')}
-              </Button>
+            <TableCell colSpan={3}>
+              {['xlsx', 'pdf'].map((formato) => (
+                <Button key={formato} onClick={() => handleExport(formato)} variant="text">
+                  {`${t('reportExport')} (${formato.toUpperCase()})`}
+                </Button>
+              ))}
             </TableCell>
-            <TableCell colSpan={manager ? 9 : 8} align="right">
+            <TableCell colSpan={manager ? 7 : 6} align="right">
               <FormControlLabel
                 control={
                   <Switch

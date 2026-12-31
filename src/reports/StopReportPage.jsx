@@ -32,7 +32,7 @@ import { mapIconKey } from '../map/core/preloadImages';
 import scheduleReport from './common/scheduleReport';
 import MapScale from '../map/MapScale';
 import fetchOrThrow from '../common/util/fetchOrThrow';
-import { descargarReporte } from '../common/util/excelReport';
+import { descargarInforme } from '../common/util/descargarInforme';
 import { armarParadas } from './common/stopExcel';
 import { deviceEquality } from '../common/util/deviceEquality';
 
@@ -85,7 +85,7 @@ const StopReportPage = () => {
     }
   }, []);
 
-  const onExport = useCatch(async ({ deviceIds, from, to }) => {
+  const onExport = useCatch(async ({ deviceIds, from, to, format }) => {
     if (!items.length) {
       throw new Error(t('sharedNoData'));
     }
@@ -104,7 +104,7 @@ const StopReportPage = () => {
       coordinateFormat,
       t,
     });
-    await descargarReporte(reporte, nombre);
+    await descargarInforme(reporte, nombre, format);
   });
 
   const onSchedule = useCatch(async (deviceIds, groupIds, report) => {
@@ -176,7 +176,7 @@ const StopReportPage = () => {
               onSchedule={onSchedule}
               deviceType="multiple"
               loading={loading}
-              formats={['xlsx']}
+              formats={['xlsx', 'pdf']}
             >
               <ColumnSelect columns={columns} setColumns={setColumns} columnsArray={columnsArray} />
             </ReportFilter>

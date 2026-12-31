@@ -14,7 +14,7 @@ import useReportStyles from './common/useReportStyles';
 import TableShimmer from '../common/components/TableShimmer';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 import SelectField from '../common/components/SelectField';
-import { descargarReporte } from '../common/util/excelReport';
+import { descargarInforme } from '../common/util/descargarInforme';
 import { armarGeocercas } from './common/geofenceExcel';
 import { deviceEquality } from '../common/util/deviceEquality';
 
@@ -64,7 +64,7 @@ const GeofenceReportPage = () => {
     [geofenceIds],
   );
 
-  const onExport = useCatch(async ({ deviceIds, from, to }) => {
+  const onExport = useCatch(async ({ deviceIds, from, to, format }) => {
     if (!items.length) {
       throw new Error(t('sharedNoData'));
     }
@@ -81,7 +81,7 @@ const GeofenceReportPage = () => {
       geofenceIds,
       t,
     });
-    await descargarReporte(reporte, nombre);
+    await descargarInforme(reporte, nombre, format);
   });
 
   const formatValue = (item, key) => {
@@ -106,7 +106,7 @@ const GeofenceReportPage = () => {
           onExport={onExport}
           deviceType="multiple"
           loading={loading}
-          formats={['xlsx']}
+          formats={['xlsx', 'pdf']}
         >
           <div className={classes.filterItem}>
             <SelectField

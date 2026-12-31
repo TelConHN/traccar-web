@@ -33,7 +33,7 @@ import useReportStyles from './common/useReportStyles';
 import TableShimmer from '../common/components/TableShimmer';
 import scheduleReport from './common/scheduleReport';
 import fetchOrThrow from '../common/util/fetchOrThrow';
-import { descargarReporte } from '../common/util/excelReport';
+import { descargarInforme } from '../common/util/descargarInforme';
 import { armarResumen } from './common/summaryExcel';
 import { deviceEquality } from '../common/util/deviceEquality';
 
@@ -93,7 +93,7 @@ const SummaryReportPage = () => {
     [daily],
   );
 
-  const onExport = useCatch(async ({ deviceIds, from, to }) => {
+  const onExport = useCatch(async ({ deviceIds, from, to, format }) => {
     if (!items.length) {
       throw new Error(t('sharedNoData'));
     }
@@ -113,7 +113,7 @@ const SummaryReportPage = () => {
       volumeUnit,
       t,
     });
-    await descargarReporte(reporte, nombre);
+    await descargarInforme(reporte, nombre, format);
   });
 
   const onSchedule = useCatch(async (deviceIds, groupIds, report) => {
@@ -161,7 +161,7 @@ const SummaryReportPage = () => {
           onSchedule={onSchedule}
           deviceType="multiple"
           loading={loading}
-          formats={['xlsx']}
+          formats={['xlsx', 'pdf']}
         >
           <div className={classes.filterItem}>
             <FormControl fullWidth>

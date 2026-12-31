@@ -13,7 +13,7 @@ const ENLACE = 'FF0563C1';
 
 export const SIN_DATO = 'Sin dato';
 
-const TIPOS = {
+export const TIPOS = {
   texto: { ancho: 24, lado: 'left' },
   direccion: { ancho: 40, lado: 'left' },
   corto: { ancho: 14, lado: 'center' },

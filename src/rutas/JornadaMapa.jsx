@@ -36,7 +36,7 @@ import { useEffectAsync } from '../reactHelper';
 import rutasApi from './api';
 import ParadasEnMapa from './ParadasEnMapa';
 import { Estado, LineaParadas, Tira, estadoParada, MARGEN_MAPA } from './visual';
-import { exportarExcel, exportarCsv, exportarKml } from './exportar';
+import { exportarInforme, exportarCsv, exportarKml } from './exportar';
 import { enPractica } from '../practica/estado';
 
 // Cómo se supo que llegó, dicho para el encargado.
@@ -389,7 +389,7 @@ const JornadaMapa = ({ jornadaId }) => {
               >
                 <MenuItem
                   onClick={() => {
-                    exportarExcel(jornada, cumplimiento, userName).catch((e) =>
+                    exportarInforme(jornada, cumplimiento, userName, 'xlsx').catch((e) =>
                       setError(e.message),
                     );
                     setMenuExportar(null);
@@ -415,11 +415,13 @@ const JornadaMapa = ({ jornadaId }) => {
                 </MenuItem>
                 <MenuItem
                   onClick={() => {
+                    exportarInforme(jornada, cumplimiento, userName, 'pdf').catch((e) =>
+                      setError(e.message),
+                    );
                     setMenuExportar(null);
-                    window.print();
                   }}
                 >
-                  Comprobante para el cliente (imprimir)
+                  Comprobante para el cliente (PDF)
                 </MenuItem>
               </Menu>
             </Stack>

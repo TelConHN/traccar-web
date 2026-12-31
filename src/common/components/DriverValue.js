@@ -23,18 +23,19 @@ export const driverIdForms = (value) => {
   return forms;
 };
 
+export const findDriver = (items, driverUniqueId) => {
+  if (items[driverUniqueId]) return items[driverUniqueId];
+  const wanted = normalizeDriverId(driverUniqueId);
+  const exact = Object.values(items).find((item) => normalizeDriverId(item.uniqueId) === wanted);
+  if (exact) return exact;
+  const forms = driverIdForms(driverUniqueId);
+  return Object.values(items).find((item) =>
+    [...driverIdForms(item.uniqueId)].some((form) => forms.has(form)),
+  );
+};
+
 const DriverValue = ({ driverUniqueId }) => {
-  const driver = useSelector((state) => {
-    const { items } = state.drivers;
-    if (items[driverUniqueId]) return items[driverUniqueId];
-    const wanted = normalizeDriverId(driverUniqueId);
-    const exact = Object.values(items).find((item) => normalizeDriverId(item.uniqueId) === wanted);
-    if (exact) return exact;
-    const forms = driverIdForms(driverUniqueId);
-    return Object.values(items).find((item) =>
-      [...driverIdForms(item.uniqueId)].some((form) => forms.has(form)),
-    );
-  });
+  const driver = useSelector((state) => findDriver(state.drivers.items, driverUniqueId));
 
   return driver?.name || driverUniqueId;
 };

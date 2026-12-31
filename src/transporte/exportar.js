@@ -1,7 +1,7 @@
-// Exportar el reporte de Transporte: Excel y CSV, armados en el navegador con lo que la
+// Exportar el reporte de Transporte: Excel, PDF y CSV, armados en el navegador con lo que la
 // pantalla ya tiene, igual que en Rutas. Sin endpoint nuevo ni memoria del servidor.
 import { saveAs } from 'file-saver';
-import { descargarReporte } from '../common/util/excelReport';
+import { descargarInforme } from '../common/util/descargarInforme';
 import { armarTransporte, EQUIPO, ESTADO } from './reporteExcel';
 
 const hora = (iso) =>
@@ -35,9 +35,9 @@ const BOM = String.fromCharCode(0xfeff);
 const SALTO = String.fromCharCode(13, 10);
 const nombre = (r, ext) => `transporte-${r.desde}-a-${r.hasta}.${ext}`;
 
-export const exportarExcelTransporte = async (reporte, datos) => {
-  const { reporte: excel, nombre: archivo } = armarTransporte({ reporte, ...datos });
-  return descargarReporte(excel, archivo);
+export const exportarInformeTransporte = async (reporte, datos, formato) => {
+  const { reporte: informe, nombre: archivo } = armarTransporte({ reporte, ...datos });
+  return descargarInforme(informe, archivo, formato);
 };
 
 export const exportarCsvTransporte = (reporte) => {

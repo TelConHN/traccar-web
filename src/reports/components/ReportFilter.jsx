@@ -121,7 +121,6 @@ const ReportFilter = ({ children, onShow, onExport, onSchedule, deviceType, load
       formats.forEach((format) => {
         result[format] = `${t('reportExport')} (${format.toUpperCase()})`;
       });
-      result.print = t('reportPrint');
     }
     if (onSchedule && !readonly) {
       result.schedule = t('reportSchedule');
@@ -168,6 +167,7 @@ const ReportFilter = ({ children, onShow, onExport, onSchedule, deviceType, load
   const onSelected = (type) => {
     switch (type) {
       case 'xlsx':
+      case 'pdf':
       case 'csv':
       case 'gpx':
       case 'kml':
@@ -179,9 +179,6 @@ const ReportFilter = ({ children, onShow, onExport, onSchedule, deviceType, load
           to,
           format: type,
         });
-        break;
-      case 'print':
-        window.print();
         break;
       default:
         setSelectedOption(type);

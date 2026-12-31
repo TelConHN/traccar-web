@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSelector } from 'react-redux';
 import { IconButton, Table, TableBody, TableCell, TableHead, TableRow } from '@mui/material';
 import GpsFixedIcon from '@mui/icons-material/GpsFixed';
 import LocationSearchingIcon from '@mui/icons-material/LocationSearching';
@@ -26,6 +27,12 @@ import { useRestriction } from '../common/util/permissions';
 import CollectionActions from '../settings/components/CollectionActions';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 import SelectField from '../common/components/SelectField';
+import { usePreference } from '../common/util/preferences';
+import useAttributeUnits from '../common/util/useAttributeUnits';
+import { descargarInforme } from '../common/util/descargarInforme';
+import { armarPosiciones } from './common/positionsPdf';
+
+const MAX_ROWS = 4000;
 
 const PositionsReportPage = () => {
   const navigate = useNavigate();
@@ -37,6 +44,14 @@ const PositionsReportPage = () => {
   const positionAttributes = usePositionAttributes(t);
 
   const readonly = useRestriction('readonly');
+
+  const devices = useSelector((state) => state.devices.items);
+  const geofences = useSelector((state) => state.geofences.items);
+  const drivers = useSelector((state) => state.drivers.items);
+  const products = useSelector((state) => state.products.items);
+  const userName = useSelector((state) => state.session.user?.name);
+  const units = useAttributeUnits();
+  const coordinateFormat = usePreference('coordinateFormat');
 
   const [available, setAvailable] = useState([]);
   const [columns, setColumns] = useState(['fixTime', 'latitude', 'longitude', 'speed', 'address']);
@@ -102,6 +117,30 @@ const PositionsReportPage = () => {
   );
 
   const onExport = useCatch(async ({ deviceIds, from, to, format }) => {
+    if (format === 'pdf') {
+      if (!items.length) {
+        throw new Error(t('sharedNoData'));
+      }
+      const { reporte, nombre } = armarPosiciones({
+        items,
+        limite: MAX_ROWS,
+        columns,
+        positionAttributes,
+        deviceName: devices[deviceIds[0]]?.name ?? '',
+        geofenceId,
+        geofences,
+        drivers,
+        products,
+        from,
+        to,
+        userName,
+        units,
+        coordinateFormat,
+        t,
+      });
+      await descargarInforme(reporte, nombre, format);
+      return;
+    }
     const query = new URLSearchParams({ from, to });
     if (geofenceId) {
       query.append('geofenceId', geofenceId);
@@ -149,7 +188,7 @@ const PositionsReportPage = () => {
               onSchedule={onSchedule}
               deviceType="single"
               loading={loading}
-              formats={['csv', 'gpx', 'kml', 'kmz']}
+              formats={['pdf', 'csv', 'gpx', 'kml', 'kmz']}
             >
               <div className={classes.filterItem}>
                 <SelectField
@@ -184,7 +223,7 @@ const PositionsReportPage = () => {
             </TableHead>
             <TableBody>
               {!loading ? (
-                items.slice(0, 4000).map((item) => (
+                items.slice(0, MAX_ROWS).map((item) => (
                   <TableRow key={item.id}>
                     <TableCell className={classes.columnAction} padding="none">
                       {selectedItem === item ? (

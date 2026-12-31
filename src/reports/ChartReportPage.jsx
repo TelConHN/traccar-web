@@ -1,5 +1,6 @@
 import dayjs from 'dayjs';
 import { useCallback, useState } from 'react';
+import { useSelector } from 'react-redux';
 import { FormControl, InputLabel, Select, MenuItem, useTheme } from '@mui/material';
 import {
   Brush,
@@ -26,12 +27,15 @@ import { useTranslation } from '../common/components/LocalizationProvider';
 import PageLayout from '../common/components/PageLayout';
 import ReportsMenu from './components/ReportsMenu';
 import usePositionAttributes from '../common/attributes/usePositionAttributes';
-import { useCatchCallback } from '../reactHelper';
+import { useCatch, useCatchCallback } from '../reactHelper';
 import useAttributeUnits from '../common/util/useAttributeUnits';
-import { formatAttributeNumber } from '../common/util/attributeUnits';
+import { attributeUnitString, formatAttributeNumber } from '../common/util/attributeUnits';
 import { speedToKnots } from '../common/util/converter';
 import useReportStyles from './common/useReportStyles';
 import fetchOrThrow from '../common/util/fetchOrThrow';
+import { nombreReporte } from '../common/util/excelReport';
+import { descargarGrafica } from '../common/util/descargarInforme';
+import { generacion, periodoTexto } from './common/reportExcel';
 
 const ChartReportPage = () => {
   const { classes, cx } = useReportStyles();
@@ -41,6 +45,9 @@ const ChartReportPage = () => {
   const positionAttributes = usePositionAttributes(t);
 
   const units = useAttributeUnits();
+
+  const devices = useSelector((state) => state.devices.items);
+  const userName = useSelector((state) => state.session.user?.name);
 
   const [items, setItems] = useState([]);
   const [positions, setPositions] = useState([]);
@@ -118,6 +125,35 @@ const ChartReportPage = () => {
     [positionAttributes, units],
   );
 
+  const onExport = useCatch(async ({ deviceIds, from, to }) => {
+    const series = selectedTypes
+      .map((type) => {
+        const { name, dataType } = positionAttributes[type] ?? {};
+        const unit = attributeUnitString(dataType, units, t);
+        return {
+          nombre: unit ? `${name || type} (${unit})` : name || type,
+          puntos: items
+            .filter((item) => item[type] != null)
+            .map((item) => [item[timeType], Number(item[type])]),
+        };
+      })
+      .filter(({ puntos }) => puntos.length);
+    if (!series.length) {
+      throw new Error(t('sharedNoData'));
+    }
+    const deviceName = devices[deviceIds[0]]?.name ?? '';
+    const titulo = t('reportChart');
+    await descargarGrafica(
+      {
+        titulo,
+        periodo: periodoTexto(from, to),
+        contexto: [[t('sharedDevice'), deviceName], generacion(userName).contexto],
+        series,
+      },
+      nombreReporte(titulo, deviceName, from, to),
+    );
+  });
+
   const colorPalette = [
     theme.palette.primary.main,
     theme.palette.secondary.main,
@@ -147,7 +183,7 @@ const ChartReportPage = () => {
           </>
         )}
         <div className={cx(classes.container, classes.containerMain)}>
-          <ReportFilter onShow={onShow} onExport={() => {}} deviceType="single" formats={[]}>
+          <ReportFilter onShow={onShow} onExport={onExport} deviceType="single" formats={['pdf']}>
             <div className={classes.filterItem}>
               <FormControl fullWidth>
                 <InputLabel>{t('reportChartType')}</InputLabel>

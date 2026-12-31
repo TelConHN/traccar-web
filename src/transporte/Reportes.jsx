@@ -1,5 +1,5 @@
 // Reportes: cumplimiento por recorrido, por bus y por conductor, y la lista de viajes. Excel,
-// CSV e impresión, como en Rutas.
+// PDF y CSV, como en Rutas.
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useSelector } from 'react-redux';
@@ -24,7 +24,7 @@ import {
   useMediaQuery,
 } from '@mui/material';
 import { useEffectAsync } from '../reactHelper';
-import { exportarExcelTransporte, exportarCsvTransporte } from './exportar';
+import { exportarInformeTransporte, exportarCsvTransporte } from './exportar';
 import { evaluadas, NOTA_CUMPLIMIENTO, textoCumplimiento } from './cumplimiento';
 import { ESTADO_VIAJE } from './ViajeDetalle';
 import transporteApi from './api';
@@ -198,6 +198,15 @@ const Reportes = ({ perfil }) => {
     }
   }, [desde, hasta, perfil?.clienteElegido?.id]);
 
+  const descargar = (formato) => {
+    exportarInformeTransporte(
+      reporte,
+      { cliente: perfil?.clienteElegido?.nombre, userName },
+      formato,
+    ).catch((e) => setError(e.message));
+    setMenu(null);
+  };
+
   return (
     <Box sx={{ p: { xs: 2, md: 3 }, maxWidth: 1280 }}>
       <Stack
@@ -253,17 +262,7 @@ const Reportes = ({ perfil }) => {
             Exportar
           </Button>
           <Menu anchorEl={menu} open={Boolean(menu)} onClose={() => setMenu(null)}>
-            <MenuItem
-              onClick={() => {
-                exportarExcelTransporte(reporte, {
-                  cliente: perfil?.clienteElegido?.nombre,
-                  userName,
-                }).catch((e) => setError(e.message));
-                setMenu(null);
-              }}
-            >
-              Excel (todas las hojas)
-            </MenuItem>
+            <MenuItem onClick={() => descargar('xlsx')}>Excel (todas las hojas)</MenuItem>
             <MenuItem
               onClick={() => {
                 exportarCsvTransporte(reporte);
@@ -272,14 +271,7 @@ const Reportes = ({ perfil }) => {
             >
               Viajes (CSV)
             </MenuItem>
-            <MenuItem
-              onClick={() => {
-                setMenu(null);
-                window.print();
-              }}
-            >
-              Imprimir
-            </MenuItem>
+            <MenuItem onClick={() => descargar('pdf')}>PDF (todas las tablas)</MenuItem>
           </Menu>
         </Stack>
       </Stack>

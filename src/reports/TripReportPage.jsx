@@ -35,7 +35,7 @@ import MapGeofence from '../map/MapGeofence';
 import scheduleReport from './common/scheduleReport';
 import MapScale from '../map/MapScale';
 import fetchOrThrow from '../common/util/fetchOrThrow';
-import { descargarReporte } from '../common/util/excelReport';
+import { descargarInforme } from '../common/util/descargarInforme';
 import { armarViajes } from './common/tripExcel';
 import { deviceEquality } from '../common/util/deviceEquality';
 
@@ -134,7 +134,7 @@ const TripReportPage = () => {
     }
   }, []);
 
-  const onExport = useCatch(async ({ deviceIds, from, to }) => {
+  const onExport = useCatch(async ({ deviceIds, from, to, format }) => {
     if (!filteredItems.length) {
       throw new Error(t('sharedNoData'));
     }
@@ -155,7 +155,7 @@ const TripReportPage = () => {
       coordinateFormat,
       t,
     });
-    await descargarReporte(reporte, nombre);
+    await descargarInforme(reporte, nombre, format);
   });
 
   const onSchedule = useCatch(async (deviceIds, groupIds, report) => {
@@ -249,7 +249,7 @@ const TripReportPage = () => {
               onSchedule={onSchedule}
               deviceType="multiple"
               loading={loading}
-              formats={['xlsx']}
+              formats={['xlsx', 'pdf']}
             >
               <div className={classes.filterItem}>
                 <SelectField

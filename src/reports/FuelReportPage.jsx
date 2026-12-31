@@ -33,6 +33,7 @@ import usePersistedState from '../common/util/usePersistedState';
 import { useAttributePreference } from '../common/util/preferences';
 import fetchOrThrow from '../common/util/fetchOrThrow';
 import { nombreReporte } from '../common/util/excelReport';
+import { descargarCombustible } from '../common/util/descargarInforme';
 import { useCatch } from '../reactHelper';
 import MapView from '../map/core/MapView';
 import MapPositionMarkers from '../map/MapPositionMarkers';
@@ -191,7 +192,8 @@ const FuelReportPage = () => {
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  const [excelMenu, setExcelMenu] = useState(null);
+  // El botón que abrió el menú de unidades y en qué formato se va a descargar.
+  const [downloadMenu, setDownloadMenu] = useState(null);
   const [custom, setCustom] = useState(() => {
     const today = dayjs().tz(zone);
     return {
@@ -396,8 +398,8 @@ const FuelReportPage = () => {
   const zoneText = zone === 'America/Tegucigalpa' ? 'Hora de Honduras' : zone;
   const incomplete = units.filter((u) => totalsFor(u.device.id).days < days.length).length;
 
-  const onExcel = useCatch(async (chosenUnits) => {
-    setExcelMenu(null);
+  const onDownload = useCatch(async (chosenUnits, fileFormat) => {
+    setDownloadMenu(null);
     const query = new URLSearchParams({
       from: from.toISOString(),
       to: to.toISOString(),
@@ -407,17 +409,13 @@ const FuelReportPage = () => {
     chosenUnits.forEach((u) => query.append('deviceId', u.device.id));
     // Con fetch (y no un enlace) para que un error del servidor salga como aviso.
     const response = await fetchOrThrow(`api/reports/fuel/xlsx?${query.toString()}`);
-    const url = URL.createObjectURL(await response.blob());
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = nombreReporte(
+    const name = nombreReporte(
       'Combustible',
       chosenUnits.length === 1 ? chosenUnits[0].device.name : user?.name,
       from.format('YYYY-MM-DDT12:00'),
       to.subtract(1, 'day').format('YYYY-MM-DDT12:00'),
     );
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    await descargarCombustible(await response.blob(), name, fileFormat);
   });
 
   const showOnMainMap = (deviceId) => {
@@ -425,7 +423,7 @@ const FuelReportPage = () => {
     navigate('/');
   };
 
-  const excelOptions = [
+  const downloadOptions = [
     [`Todas las unidades (${units.length})`, units],
     ...(filter && visible.length > 0 && visible.length < units.length
       ? [[`Solo las filtradas (${visible.length})`, visible]]
@@ -536,21 +534,35 @@ const FuelReportPage = () => {
             </Box>
           </Box>
           <Box sx={{ flex: 1 }} />
-          <Button
-            variant="outlined"
-            startIcon={<DownloadIcon />}
-            disabled={loading || failed || !chosen || units.length === 0}
-            onClick={(event) =>
-              units.length > 1 ? setExcelMenu(event.currentTarget) : onExcel(units)
-            }
-            aria-haspopup={units.length > 1 ? 'menu' : undefined}
-            sx={{ minHeight: 40 }}
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+            {[
+              ['xlsx', 'Descargar Excel'],
+              ['pdf', 'Descargar PDF'],
+            ].map(([fileFormat, label]) => (
+              <Button
+                key={fileFormat}
+                variant="outlined"
+                startIcon={<DownloadIcon />}
+                disabled={loading || failed || !chosen || units.length === 0}
+                onClick={(event) =>
+                  units.length > 1
+                    ? setDownloadMenu({ anchor: event.currentTarget, fileFormat })
+                    : onDownload(units, fileFormat)
+                }
+                aria-haspopup={units.length > 1 ? 'menu' : undefined}
+                sx={{ minHeight: 40 }}
+              >
+                {label}
+              </Button>
+            ))}
+          </Box>
+          <Menu
+            anchorEl={downloadMenu?.anchor}
+            open={Boolean(downloadMenu)}
+            onClose={() => setDownloadMenu(null)}
           >
-            Descargar Excel
-          </Button>
-          <Menu anchorEl={excelMenu} open={Boolean(excelMenu)} onClose={() => setExcelMenu(null)}>
-            {excelOptions.map(([label, list]) => (
-              <MenuItem key={label} onClick={() => onExcel(list)}>
+            {downloadOptions.map(([label, list]) => (
+              <MenuItem key={label} onClick={() => onDownload(list, downloadMenu.fileFormat)}>
                 {label}
               </MenuItem>
             ))}

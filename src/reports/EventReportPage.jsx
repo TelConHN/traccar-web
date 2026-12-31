@@ -25,7 +25,7 @@ import scheduleReport from './common/scheduleReport';
 import MapScale from '../map/MapScale';
 import SelectField from '../common/components/SelectField';
 import fetchOrThrow from '../common/util/fetchOrThrow';
-import { descargarReporte } from '../common/util/excelReport';
+import { descargarInforme } from '../common/util/descargarInforme';
 import { armarEventos } from './common/eventExcel';
 import AddressValue from '../common/components/AddressValue';
 import formatEventData from './common/formatEventData';
@@ -143,7 +143,7 @@ const EventReportPage = () => {
     [eventTypes, alarmTypes],
   );
 
-  const onExport = useCatch(async ({ deviceIds, from, to }) => {
+  const onExport = useCatch(async ({ deviceIds, from, to, format }) => {
     if (!items.length) {
       throw new Error(t('sharedNoData'));
     }
@@ -187,7 +187,7 @@ const EventReportPage = () => {
       coordinateFormat,
       t,
     });
-    await descargarReporte(reporte, nombre);
+    await descargarInforme(reporte, nombre, format);
   });
 
   const onSchedule = useCatch(async (deviceIds, groupIds, report) => {
@@ -282,7 +282,7 @@ const EventReportPage = () => {
               onSchedule={onSchedule}
               deviceType="multiple"
               loading={loading}
-              formats={['xlsx']}
+              formats={['xlsx', 'pdf']}
             >
               <div className={classes.filterItem}>
                 <SelectField

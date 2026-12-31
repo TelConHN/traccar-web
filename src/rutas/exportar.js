@@ -8,10 +8,9 @@
 // Dos destinatarios distintos, a propósito:
 //   - Excel y CSV son para el dueño de la flota: plan contra realidad, atrasos, kilómetros.
 //   - El KML es para abrir el recorrido en Google Earth.
-// El comprobante para el cliente final se imprime desde la pantalla (window.print), porque
-// ahí lo que importa es el papel, no la hoja de cálculo.
+// El comprobante para el cliente final sale en PDF, con los mismos datos que el Excel.
 import { saveAs } from 'file-saver';
-import { descargarReporte } from '../common/util/excelReport';
+import { descargarInforme } from '../common/util/descargarInforme';
 import { armarJornada, CONFIRMADA_POR, ESTADO } from './jornadaExcel';
 
 const hora = (iso) =>
@@ -51,9 +50,9 @@ const SALTO = String.fromCharCode(13, 10);
 const nombreArchivo = (jornada, extension) =>
   `jornada-${jornada.fecha}-${jornada.id.slice(0, 8)}.${extension}`;
 
-export const exportarExcel = async (jornada, cumplimiento, userName) => {
+export const exportarInforme = async (jornada, cumplimiento, userName, formato) => {
   const { reporte, nombre } = armarJornada({ jornada, cumplimiento, userName });
-  return descargarReporte(reporte, nombre);
+  return descargarInforme(reporte, nombre, formato);
 };
 
 export const exportarCsv = (jornada, cumplimiento) => {
